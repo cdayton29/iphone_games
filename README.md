@@ -16,6 +16,7 @@ games/
   solitaire/  index.html  script.js  engine.js  worker.js  styles.css  sw.js  icons/
   sudoku/     index.html  script.js  engine.js  styles.css  sw.js  icons/
   8ball/      index.html  script.js  engine.js  graphics.js  worker.js  styles.css  sw.js  icons/
+  Tetris/     index.html  game.js  engine.js  graphics.js  style.css  sw.js          (Cascade)
 ```
 
 ## Deploying
@@ -129,3 +130,11 @@ It also installs by itself: open `.../games/solitaire/` in Safari → Share → 
 | `graphics.js` | paints the table and cue, and lights the balls with WebGL |
 | `worker.js` | lets the computer think in the background |
 | `script.js` | touch, turns, sound, stats and sheets |
+
+**Cascade** (`games/Tetris/`) — falling blocks in glass, in front of a waterfall that changes as the level rises. Four ways to play: Marathon, Sprint (40 lines against the clock), Two minutes, and Avalanche, where loose blocks fall after a clear and can set off more. Drag to move, tap to turn, flick down to drop, flick up to hold, or use the buttons. Hold, four pieces ahead, a landing outline, T-spins, combos and back-to-back bonuses are all in. A game is saved when you leave it. It installs by itself from `.../games/Tetris/`.
+
+| file | what it does |
+| --- | --- |
+| `engine.js` | the rules, scoring and timing, with no DOM |
+| `graphics.js` | the waterfall, glass and splinters, in WebGL |
+| `game.js` | touch, sound, saving and sheets |

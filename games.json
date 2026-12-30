@@ -53,12 +53,12 @@
     {
       "id": "cascade",
       "title": "Cascade",
-      "subtitle": "Block drop, hold and ghost piece",
+      "subtitle": "Falling glass, four ways to play",
       "icon": "games/Tetris/icon.png",
       "path": "games/Tetris/",
       "accent": "#22D3EE",
       "glyph": "▦",
-      "assets": ["games/Tetris/style.css", "games/Tetris/game.js", "games/Tetris/game.config.json"]
+      "assets": ["games/Tetris/style.css", "games/Tetris/engine.js", "games/Tetris/graphics.js", "games/Tetris/game.js"]
     },
     {
       "id": "pinball",
