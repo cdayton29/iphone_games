@@ -61,6 +61,16 @@
       "assets": ["games/Tetris/style.css", "games/Tetris/engine.js", "games/Tetris/graphics.js", "games/Tetris/game.js"]
     },
     {
+      "id": "crumple",
+      "title": "Crumple",
+      "subtitle": "Paper, a bin and a fan in the way",
+      "icon": "games/crumple/icon.png",
+      "path": "games/crumple/",
+      "accent": "#E2552C",
+      "glyph": "●",
+      "assets": ["games/crumple/styles.css", "games/crumple/rooms.js", "games/crumple/light.js", "games/crumple/graphics.js", "games/crumple/engine.js", "games/crumple/tricks.js", "games/crumple/light/office.webp", "games/crumple/light/classroom.webp", "games/crumple/light/rooftop.webp", "games/crumple/light/train.webp"]
+    },
+    {
       "id": "pinball",
       "title": "Pinball",
       "subtitle": "Space Cadet, the real one",

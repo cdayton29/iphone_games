@@ -18,6 +18,7 @@ games/
   8ball/      index.html  script.js  engine.js  graphics.js  worker.js  styles.css  sw.js  icons/
   Tetris/     index.html  game.js  engine.js  graphics.js  style.css  sw.js          (Cascade)
   chess/      index.html  script.js  engine.js  openings.js  puzzles.js  graphics.js  worker.js  styles.css  sw.js  icons/
+  crumple/    index.html  script.js  engine.js  tricks.js  rooms.js  light.js  light/  graphics.js  styles.css  sw.js  icons/
 ```
 
 ## Deploying
@@ -150,3 +151,14 @@ It also installs by itself: open `.../games/solitaire/` in Safari → Share → 
 | `graphics.js` | turns the pieces, builds the board and lights them, in WebGL |
 | `worker.js` | lets the computer think in the background |
 | `script.js` | touch, turns, clocks, the coach, sound and sheets |
+
+**Crumple** (`games/crumple/`) — paper toss. Flick a paper ball into the bin while a fan blows it sideways: the arrow and number say which way and how hard, so aim into it. Four places (an office, a classroom, a rooftop at night and the last train), each with somebody in it who has opinions. Play for a streak, for 60 seconds, or work through 24 trick shots off walls, onto shelves and into bins that move. Coffee cups, banana skins and paper planes unlock as you go, and each flies differently. The game learns how hard you usually flick. It installs by itself from `.../games/crumple/`.
+
+| file | what it does |
+| --- | --- |
+| `engine.js` | flight, wind, the rim, the floor and the furniture, with no DOM |
+| `tricks.js` | the trick shots |
+| `rooms.js` | builds the rooms, the people and the things you throw |
+| `light/`, `light.js` | the light in each room, traced ahead of time from `rooms.js`. Moving the furniture means tracing it again |
+| `graphics.js` | draws it all, in WebGL |
+| `script.js` | the flick, the fan, scores, sound and sheets |
