@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Crumple</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="description" content="Flick paper into the bin while a fan does its best to stop you. Four places, 24 trick shots. Works offline.">
+
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Crumple">
+<meta name="format-detection" content="telephone=no">
+<meta name="theme-color" content="#1B1410">
+<meta name="color-scheme" content="light">
+
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<canvas id="c" aria-hidden="true"></canvas>
+
+<main id="app" hidden>
+  <div id="stage" aria-label="Flick up from the desk to throw"></div>
+  <header id="hud">
+    <div id="score"><b></b><small></small></div>
+    <button type="button" id="b-menu" aria-label="Pause and options"><svg viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></svg></button>
+  </header>
+  <p id="tell"></p>
+  <div id="wind" role="img"><svg viewBox="0 0 64 24"><path d="M4 12h50M42 3l12 9-12 9"/></svg><b></b></div>
+  <p id="pop" aria-hidden="true"></p>
+  <p id="talk" aria-hidden="true"></p>
+  <p id="say" role="status" aria-live="polite"></p>
+  <button type="button" id="b-next" hidden></button>
+</main>
+
+<!-- First screen -->
+<section id="home">
+  <h1>Crumple</h1>
+  <div id="home-in">
+    <div id="place">
+      <button type="button" id="p-prev" aria-label="Previous place"><svg viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></svg></button>
+      <div role="status"><b></b><small></small></div>
+      <button type="button" id="p-next" aria-label="Next place"><svg viewBox="0 0 24 24"><path d="m10 6 6 6-6 6"/></svg></button>
+    </div>
+    <button type="button" class="big" id="h-streak"><span>Play</span><small></small></button>
+    <div class="pair"><button type="button" class="soft" id="h-rush"><b>60-second rush</b><small></small></button><button type="button" class="soft" id="h-tricks"><b>Trick shots</b><small></small></button></div>
+    <div class="row"><button type="button" class="quiet" id="h-things">What to throw</button><button type="button" class="quiet" id="h-stats">Stats</button><button type="button" class="quiet" id="h-options">Options</button></div>
+  </div>
+</section>
+
+<!-- Pause and options -->
+<dialog id="d-menu" aria-labelledby="t-menu">
+  <header><h2 tabindex="-1" autofocus id="t-menu"></h2><button type="button" class="x" data-close aria-label="Close"></button></header>
+  <label class="opt"><span>Sound effects</span><input type="checkbox" data-opt="sound"></label>
+  <label class="opt"><span>Room noise</span><input type="checkbox" data-opt="room"></label>
+  <label class="opt"><span>Comments from the room</span><input type="checkbox" data-opt="talk"></label>
+  <div class="pair" id="m-game"><button type="button" class="soft" id="m-again">Start again</button><button type="button" class="soft" id="m-home">Leave</button></div>
+</dialog>
+
+<!-- What to throw -->
+<dialog id="d-things" aria-labelledby="t-things">
+  <header><h2 tabindex="-1" autofocus id="t-things">What to throw</h2><button type="button" class="x" data-close aria-label="Close"></button></header>
+  <div id="things" role="radiogroup" aria-labelledby="t-things"></div>
+</dialog>
+
+<!-- Trick shots -->
+<dialog id="d-tricks" aria-labelledby="t-tricks">
+  <header><h2 tabindex="-1" autofocus id="t-tricks">Trick shots</h2><button type="button" class="x" data-close aria-label="Close"></button></header>
+  <p class="note">Three stars for getting it first time, two for the second, one after that.</p>
+  <div id="tricks"></div>
+</dialog>
+
+<!-- Stats -->
+<dialog id="d-stats" aria-labelledby="t-stats">
+  <header><h2 tabindex="-1" autofocus id="t-stats">Stats</h2><button type="button" class="x" data-close aria-label="Close"></button></header>
+  <dl class="figures" id="s-list"></dl>
+  <button type="button" class="quiet" id="s-reset">Reset stats</button>
+</dialog>
+
+<!-- Time's up -->
+<dialog id="d-over" aria-labelledby="t-over">
+  <header><h2 tabindex="-1" autofocus id="t-over">Time’s up</h2><button type="button" class="x" data-close aria-label="Close"></button></header>
+  <p id="over-score"></p>
+  <dl class="figures" id="over-list"></dl>
+  <button type="button" class="big" id="over-again"><span>Go again</span></button>
+  <button type="button" class="soft" id="over-home">Leave</button>
+</dialog>
+
+<!-- Shown only if something fails, so a missing file never looks like a blank page -->
+<div id="boot" hidden>
+  <h2>Crumple didn’t start</h2>
+  <p id="boot-why">A file is missing. This folder needs <code>rooms.js</code>, <code>light.js</code>, <code>graphics.js</code>, <code>engine.js</code>, <code>tricks.js</code>, <code>script.js</code>, <code>styles.css</code> and the <code>light</code> folder next to <code>index.html</code>.</p>
+</div>
+<script>
+  if (window.parent !== window) document.documentElement.dataset.arcade = '';
+  setTimeout(function () { if (!window.__booted) document.getElementById('boot').hidden = false; }, 9000);
+</script>
+<script src="rooms.js"></script>
+<script src="light.js"></script>
+<script src="graphics.js"></script>
+<script src="engine.js"></script>
+<script src="tricks.js"></script>
+<script src="script.js"></script>
+</body>
+</html>
