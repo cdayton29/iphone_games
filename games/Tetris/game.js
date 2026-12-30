@@ -1,1160 +1,614 @@
-/* ============================================================================
- * Cascade — an offline block-drop puzzle
- * ----------------------------------------------------------------------------
- * Architecture
- *   1. Pure data      : piece shapes, SRS kick tables, gravity curve
- *   2. Game class     : state + fixed-step update, fully separate from drawing
- *   3. Renderer       : reads state, writes pixels, never mutates state
- *   4. Input          : touch pad / keyboard -> press(action) / release(action)
- *   5. Module surface : window.CascadeGame.create(options) for an arcade shell
- *
- * No build step, no dependencies, no network at runtime.
- * ========================================================================== */
-(function (global) {
+/* ===========================================================
+   CASCADE — touch, timing, sound and screens.
+   engine.js has the rules; graphics.js draws.
+   =========================================================== */
+
+(function () {
   'use strict';
 
-  var VERSION = '1.0.0';
+  const E = window.Engine, { Scene, FALLS } = window.Graphics;
+  const { COLS, ROWS, HID, SHAPE, MODES } = E;
+  const SEEN = ROWS - HID;
+  const $ = (id) => document.getElementById(id);
+  const root = document.documentElement;
+  const embedded = window.parent !== window;
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
-  /* -------------------------------------------------------------- 1. data */
+  /* ----------------------------------------------------------
+     1. Storage
+     ---------------------------------------------------------- */
 
-  var DEFAULTS = {
-    id: 'cascade',
-    title: 'Cascade',
-    cols: 10,
-    rows: 20,
-    nextCount: 3,
-    startLevel: 1,
-    das: 165,          // ms before auto-shift kicks in
-    arr: 45,           // ms between auto-shifted steps
-    softDropFactor: 20,// soft drop is this many times faster than gravity
-    lockDelay: 500,    // ms a grounded piece waits before locking
-    maxLockResets: 15, // move-reset cap, stops infinite stalling
-    clearFlashMs: 170,
-    dangerRows: 4,     // stack this close to the ceiling turns the frame red
-    sound: true,
-    storageKey: 'cascade.best.v1'
-  };
+  const KEYS = { game: 'cascade.save', opts: 'cascade.options', best: 'cascade.bests', old: 'cascade.best.v1' };
+  const read = (key) => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
+  const write = (key, v) => { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* full or blocked: play on */ } };
+  const forget = (key) => { try { localStorage.removeItem(key); } catch { /* fine */ } };
 
-  var TYPES = ['I', 'O', 'T', 'S', 'Z', 'J', 'L'];
+  const opts = Object.assign({ pad: true, ghost: true, speed: 'normal', music: true, sound: true, level: 1, taught: false }, read(KEYS.opts));
+  const keep = () => write(KEYS.opts, opts);
+  const bests = Object.assign({ marathon: 0, sprint: 0, ultra: 0, chain: 0 }, read(KEYS.best));
+  bests.marathon = Math.max(bests.marathon, Number(read(KEYS.old)) || 0);   // the first version's best score
 
-  var COLORS = {
-    I: '#22d3ee', O: '#fbbf24', T: '#b06cf0',
-    S: '#34d06a', Z: '#f2555f', J: '#4b7bff', L: '#ff8a3d'
-  };
+  let st = null;           // the game, see engine.js
+  let phase = 'home';      // home, count, play, pause, over
+  const save = () => { if (st && !st.over) write(KEYS.game, { ...st, ev: [] }); };
 
-  var SHAPES = {
-    I: [[0, 0, 0, 0], [1, 1, 1, 1], [0, 0, 0, 0], [0, 0, 0, 0]],
-    O: [[1, 1], [1, 1]],
-    T: [[0, 1, 0], [1, 1, 1], [0, 0, 0]],
-    S: [[0, 1, 1], [1, 1, 0], [0, 0, 0]],
-    Z: [[1, 1, 0], [0, 1, 1], [0, 0, 0]],
-    J: [[1, 0, 0], [1, 1, 1], [0, 0, 0]],
-    L: [[0, 0, 1], [1, 1, 1], [0, 0, 0]]
-  };
+  const num = (n) => Math.floor(n).toLocaleString('en-US');
+  const clock = (ms, fine) => { const s = ms / 1000, m = Math.floor(s / 60); return m + ':' + (fine ? (s % 60).toFixed(2).padStart(5, '0') : String(Math.floor(s % 60)).padStart(2, '0')); };
 
-  function rotateCW(m) {
-    var n = m.length, out = [], y, x;
-    for (y = 0; y < n; y++) {
-      out.push([]);
-      for (x = 0; x < n; x++) out[y].push(m[n - 1 - x][y]);
-    }
-    return out;
+  /* ----------------------------------------------------------
+     2. Layout. The page lays out boxes; the canvas draws into them.
+     ---------------------------------------------------------- */
+
+  const scene = new Scene($('scene'));
+  const well = { x: 0, y: 0, w: 0, h: 0, cell: 0 };
+  let holdBox = null, nextBoxes = [], panels = [], quality = 3;
+
+  function layout() {
+    const W = window.innerWidth, H = window.innerHeight;
+    if (!W || !H) return;
+    scene.resize(W, H, Math.min(quality, window.devicePixelRatio || 1));
+    const wide = matchMedia('(orientation: landscape) and (max-height: 560px)').matches;
+    const stage = $('stage'), s = stage.getBoundingClientRect();
+    const cell = Math.floor(Math.min(wide ? 99 : (s.width - 10) / COLS, (s.height - 10) / SEEN, 42) * 2) / 2;
+    const b = $('board').style;
+    b.width = cell * COLS + 'px'; b.height = cell * SEEN + 'px';
+    root.style.setProperty('--bw', cell * COLS + 'px'); root.style.setProperty('--bh', cell * SEEN + 'px');
+    const r = $('board').getBoundingClientRect(), a = $('app').getBoundingClientRect();
+    Object.assign(well, { x: Math.round(r.left), y: Math.round(r.top), w: r.width, h: r.height, cell });
+    root.style.setProperty('--bx', r.left - a.left + 'px'); root.style.setProperty('--by', r.top - a.top + 'px');
+    const box = (el, top) => { const q = el.getBoundingClientRect(); return { x: q.left, y: q.top + top, w: q.width, h: q.height - top }; };
+    panels = [box($('hold'), 0), box($('next'), 0)];
+    holdBox = box($('hold'), 20);
+    nextBoxes = [...$('next').querySelectorAll('i')].map((el) => box(el, 0)).filter((b) => b.h > 8);
   }
 
-  // ROT[type][rotationIndex] -> matrix. Four states precomputed once.
-  var ROT = {};
-  TYPES.forEach(function (t) {
-    var states = [SHAPES[t]], i;
-    for (i = 1; i < 4; i++) states.push(rotateCW(states[i - 1]));
-    ROT[t] = states;
-  });
+  /* ----------------------------------------------------------
+     3. Drawing
+     ---------------------------------------------------------- */
 
-  // Spawn column, and the row offset that puts each piece's top row at row 0.
-  var SPAWN_X = { I: 3, O: 4, T: 3, S: 3, Z: 3, J: 3, L: 3 };
-  var SPAWN_Y = {};
-  TYPES.forEach(function (t) {
-    var m = ROT[t][0], y, x;
-    for (y = 0; y < m.length; y++) {
-      for (x = 0; x < m.length; x++) {
-        if (m[y][x]) { SPAWN_Y[t] = -y; return; }
-      }
-    }
-  });
+  const view = { px: 0, py: 0, piece: null, nudge: 0, vel: 0, shake: 0, danger: 0, shown: 0, flashes: [], falls: [], broke: new Set(), dark: 0, time: 0 };
 
-  /* Super Rotation System wall kicks, already converted to screen space
-     (y grows downward). Key format: "fromRotation>toRotation". */
-  var KICKS_JLSTZ = {
-    '0>1': [[0, 0], [-1, 0], [-1, -1], [0, 2], [-1, 2]],
-    '1>0': [[0, 0], [1, 0], [1, 1], [0, -2], [1, -2]],
-    '1>2': [[0, 0], [1, 0], [1, 1], [0, -2], [1, -2]],
-    '2>1': [[0, 0], [-1, 0], [-1, -1], [0, 2], [-1, 2]],
-    '2>3': [[0, 0], [1, 0], [1, -1], [0, 2], [1, 2]],
-    '3>2': [[0, 0], [-1, 0], [-1, 1], [0, -2], [-1, -2]],
-    '3>0': [[0, 0], [-1, 0], [-1, 1], [0, -2], [-1, -2]],
-    '0>3': [[0, 0], [1, 0], [1, -1], [0, 2], [1, 2]]
-  };
+  /** Add the four corner bits, so a square of glass has no hole in the middle. */
+  function corners(m, at, x, y) {
+    if ((m & 3) === 3 && at(x, y - 1) & 2 && at(x + 1, y) & 1) m |= 16;
+    if ((m & 6) === 6 && at(x, y + 1) & 2 && at(x + 1, y) & 4) m |= 32;
+    if ((m & 12) === 12 && at(x, y + 1) & 8 && at(x - 1, y) & 4) m |= 64;
+    if ((m & 9) === 9 && at(x, y - 1) & 8 && at(x - 1, y) & 1) m |= 128;
+    return m;
+  }
+  const FORM = SHAPE.map((rots) => rots && rots.map((cells) => { const at = (x, y) => { const c = cells.find((q) => q[0] === x && q[1] === y); return c ? c[2] : 0; }; return cells.map(([x, y, m]) => [x, y, corners(m, at, x, y)]); }));
 
-  var KICKS_I = {
-    '0>1': [[0, 0], [-2, 0], [1, 0], [-2, 1], [1, -2]],
-    '1>0': [[0, 0], [2, 0], [-1, 0], [2, -1], [-1, 2]],
-    '1>2': [[0, 0], [-1, 0], [2, 0], [-1, -2], [2, 1]],
-    '2>1': [[0, 0], [1, 0], [-2, 0], [1, 2], [-2, -1]],
-    '2>3': [[0, 0], [2, 0], [-1, 0], [2, -1], [-1, 2]],
-    '3>2': [[0, 0], [-2, 0], [1, 0], [-2, 1], [1, -2]],
-    '3>0': [[0, 0], [1, 0], [-2, 0], [1, 2], [-2, -1]],
-    '0>3': [[0, 0], [-1, 0], [2, 0], [-1, -2], [2, 1]]
-  };
-
-  var LINE_SCORE = [0, 100, 300, 500, 800];
-  var CLEAR_NAME = ['', 'Single', 'Double', 'Triple', 'Cascade'];
-
-  // Guideline-style curve: each level falls faster, floored at one frame.
-  function gravityFor(level) {
-    var l = Math.min(level, 20);
-    return Math.max(Math.pow(0.8 - (l - 1) * 0.007, l - 1) * 1000, 16);
+  function mini(t, box, alpha, big) {
+    if (!t || !box) return;
+    const cells = FORM[t][0], xs = cells.map((c) => c[0]), ys = cells.map((c) => c[1]);
+    const x0 = Math.min(...xs), y0 = Math.min(...ys), cw = Math.max(...xs) - x0 + 1, ch = Math.max(...ys) - y0 + 1;
+    const s = Math.min((box.w - 10) / 4, box.h / 2.5, 22) * (big || 1);
+    const ox = box.x + (box.w - cw * s) / 2, oy = box.y + (box.h - ch * s) / 2;
+    for (const [x, y, m] of cells) scene.cell(ox + (x - x0) * s, oy + (y - y0) * s, s, t, m, alpha);
   }
 
-  var STEP_MS = 1000 / 60; // fixed simulation step
+  function paint(dt, now) {
+    const { cell: s, x: X, y: Y0 } = well;
+    let top = ROWS;
+    for (let y = 0; y < ROWS && top === ROWS; y++) if (st.board[y].some(Boolean)) top = y;
+    const risk = phase !== 'over' && top < HID + 4 ? clamp((HID + 5 - top) / 5, 0, 1) * (0.72 + 0.28 * Math.sin(now / 220)) : 0;
+    view.danger += (risk - view.danger) * Math.min(1, dt * 5);
+    // The board gives a little when something lands on it.
+    view.vel += (-view.nudge * 420 - view.vel * 26) * dt; view.nudge += view.vel * dt;
+    view.shake = Math.max(0, view.shake - dt * 3);
+    const Y = Y0 + view.nudge + (calm.matches ? 0 : Math.sin(now / 17) * view.shake * 4);
+    scene.begin({ level: st.level, dt, dim: 0.82, danger: view.danger, well: { ...well, y: Y }, time: view.time });
 
-  /* --------------------------------------------------------- 2. utilities */
-
-  function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
-
-  function readStore(key, fallback) {
-    try {
-      var v = global.localStorage.getItem(key);
-      return v === null ? fallback : v;
-    } catch (e) { return fallback; }
-  }
-
-  function writeStore(key, value) {
-    try { global.localStorage.setItem(key, String(value)); } catch (e) {}
-  }
-
-  /** Tiny WebAudio blip synth. No asset files, so nothing to download. */
-  function Sfx(enabled) {
-    this.enabled = !!enabled;
-    this.ctx = null;
-  }
-  Sfx.prototype.unlock = function () {
-    if (!this.ctx) {
-      var C = global.AudioContext || global.webkitAudioContext;
-      if (!C) return;
-      try { this.ctx = new C(); } catch (e) { return; }
-    }
-    if (this.ctx.state === 'suspended') this.ctx.resume();
-  };
-  Sfx.prototype.play = function (freq, dur, type, gain) {
-    if (!this.enabled) return;
-    this.unlock();
-    if (!this.ctx) return;
-    var t = this.ctx.currentTime;
-    var osc = this.ctx.createOscillator();
-    var amp = this.ctx.createGain();
-    osc.type = type || 'square';
-    osc.frequency.setValueAtTime(freq, t);
-    amp.gain.setValueAtTime(gain || 0.035, t);
-    amp.gain.exponentialRampToValueAtTime(0.0001, t + (dur || 0.06));
-    osc.connect(amp);
-    amp.connect(this.ctx.destination);
-    osc.start(t);
-    osc.stop(t + (dur || 0.06) + 0.02);
-  };
-
-  /* ------------------------------------------------------------- 3. game */
-
-  function Game(options) {
-    this.cfg = Object.assign({}, DEFAULTS, options || {});
-    this.listeners = {};
-    this.sfx = new Sfx(this.cfg.sound);
-    this.dpr = 1;
-    this.cell = 0;
-    this.raf = 0;
-    this.acc = 0;
-    this.lastTs = 0;
-    this.mounted = false;
-    this.touches = new Map();
-    this.usingTouch = false;
-    this.best = parseInt(readStore(this.cfg.storageKey, '0'), 10) || 0;
-
-    // bound handlers, kept so destroy() can detach every one of them
-    this.onFrame = this.onFrame.bind(this);
-    this.onKeyDown = this.onKeyDown.bind(this);
-    this.onKeyUp = this.onKeyUp.bind(this);
-    this.onTouchStart = this.onTouchStart.bind(this);
-    this.onTouchMove = this.onTouchMove.bind(this);
-    this.onTouchEnd = this.onTouchEnd.bind(this);
-    this.onMouseDown = this.onMouseDown.bind(this);
-    this.onMouseUp = this.onMouseUp.bind(this);
-    this.onResize = this.onResize.bind(this);
-    this.onVisibility = this.onVisibility.bind(this);
-    this.blockGesture = function (e) { if (e.cancelable) e.preventDefault(); };
-  }
-
-  /* ---- events ---- */
-
-  Game.prototype.on = function (name, fn) {
-    (this.listeners[name] || (this.listeners[name] = [])).push(fn);
-    return this;
-  };
-  Game.prototype.off = function (name, fn) {
-    var list = this.listeners[name];
-    if (list) this.listeners[name] = list.filter(function (f) { return f !== fn; });
-    return this;
-  };
-  Game.prototype.emit = function (name, detail) {
-    (this.listeners[name] || []).forEach(function (fn) {
-      try { fn(detail); } catch (e) { console.error(e); }
-    });
-    (this.listeners['*'] || []).forEach(function (fn) {
-      try { fn({ type: name, detail: detail }); } catch (e) { console.error(e); }
-    });
-  };
-
-  /* ---- lifecycle ---- */
-
-  Game.prototype.mount = function (root) {
-    if (this.mounted) return this;
-    var el = typeof root === 'string' ? document.querySelector(root) : root;
-    this.root = el || document.querySelector('[data-cascade-host]') || document.body;
-
-    var q = this.root.querySelector.bind(this.root);
-    this.els = {
-      stage: q('#stage'),
-      board: q('#board'),
-      hold: q('#hold'),
-      next: Array.prototype.slice.call(this.root.querySelectorAll('[data-next]')),
-      score: q('#score'),
-      level: q('#level'),
-      lines: q('#lines'),
-      best: q('#best'),
-      pad: q('#pad'),
-      pause: q('#pause'),
-      sound: q('#sound'),
-      veil: q('#veil'),
-      veilEyebrow: q('#veil-eyebrow'),
-      veilTitle: q('#veil-title'),
-      veilBody: q('#veil-body'),
-      veilAction: q('#veil-action'),
-      toast: q('#toast')
-    };
-    this.ctx = this.els.board.getContext('2d', { alpha: false });
-
-    this.bindInput();
-    this.reset();
-    this.syncViewport();
-    this.layout();
-    this.showVeil({
-      eyebrow: 'Ready',
-      title: this.cfg.title,
-      body: 'Clear lines to climb levels. Runs fully offline once installed.',
-      action: 'Play'
-    });
-    this.mounted = true;
-    this.startLoop();
-    this.emit('ready', { version: VERSION });
-    return this;
-  };
-
-  Game.prototype.destroy = function () {
-    this.stopLoop();
-    this.unbindInput();
-    this.mounted = false;
-    this.emit('destroy', null);
-  };
-
-  Game.prototype.reset = function () {
-    var cfg = this.cfg, y;
-    this.board = [];
-    for (y = 0; y < cfg.rows; y++) this.board.push(new Uint8Array(cfg.cols));
-
-    this.bag = [];
-    this.queue = [];
-    this.refillQueue();
-
-    this.active = null;
-    this.hold = null;
-    this.holdLocked = false;
-
-    this.score = 0;
-    this.lines = 0;
-    this.level = cfg.startLevel;
-    this.combo = -1;
-    this.b2b = false;
-    this.gravityMs = gravityFor(this.level);
-
-    this.gravityAcc = 0;
-    this.lockTimer = 0;
-    this.lockResets = 0;
-    this.dasDir = 0;
-    this.dasTimer = 0;
-    this.dasCharged = false;
-    this.arrAcc = 0;
-    this.softDropping = false;
-    this.clearing = null;
-    this.stackTop = cfg.rows;
-
-    this.phase = 'idle';
-    this.syncHud();
-    this.setAccent('#6ee7ff');
-  };
-
-  Game.prototype.start = function () {
-    this.reset();
-    this.spawn();
-    this.phase = 'playing';
-    this.hideVeil();
-    this.sfx.unlock();
-    this.emit('start', null);
-    return this;
-  };
-
-  Game.prototype.pause = function () {
-    if (this.phase !== 'playing') return this;
-    this.phase = 'paused';
-    this.releaseAll();
-    this.showVeil({
-      eyebrow: 'Paused',
-      title: String(this.score),
-      body: 'Level ' + this.level + ' · ' + this.lines + ' lines cleared.',
-      action: 'Resume'
-    });
-    this.emit('pause', null);
-    return this;
-  };
-
-  Game.prototype.resume = function () {
-    if (this.phase !== 'paused') return this;
-    this.phase = 'playing';
-    this.hideVeil();
-    this.emit('resume', null);
-    return this;
-  };
-
-  Game.prototype.togglePause = function () {
-    if (this.phase === 'playing') this.pause();
-    else if (this.phase === 'paused') this.resume();
-    else if (this.phase === 'idle' || this.phase === 'over') this.start();
-  };
-
-  Game.prototype.gameOver = function () {
-    this.phase = 'over';
-    this.releaseAll();
-    var record = this.score > this.best;
-    if (record) { this.best = this.score; writeStore(this.cfg.storageKey, this.best); }
-    this.syncHud();
-    this.sfx.play(160, 0.5, 'sawtooth', 0.05);
-    this.showVeil({
-      eyebrow: record ? 'New best' : 'Game over',
-      title: String(this.score),
-      body: 'Level ' + this.level + ' · ' + this.lines + ' lines · best ' + this.best + '.',
-      action: 'Play again'
-    });
-    this.emit('gameover', { score: this.score, lines: this.lines, level: this.level, best: this.best });
-  };
-
-  /* ---- piece supply ---- */
-
-  Game.prototype.refillQueue = function () {
-    while (this.queue.length < this.cfg.nextCount + 1) {
-      if (!this.bag.length) {
-        this.bag = TYPES.slice();
-        for (var i = this.bag.length - 1; i > 0; i--) { // Fisher-Yates 7-bag
-          var j = Math.floor(Math.random() * (i + 1));
-          var t = this.bag[i]; this.bag[i] = this.bag[j]; this.bag[j] = t;
-        }
-      }
-      this.queue.push(this.bag.pop());
-    }
-  };
-
-  Game.prototype.makePiece = function (type) {
-    return { type: type, rot: 0, x: SPAWN_X[type], y: SPAWN_Y[type] };
-  };
-
-  Game.prototype.spawn = function (type) {
-    if (!type) { type = this.queue.shift(); this.refillQueue(); }
-    this.active = this.makePiece(type);
-    this.gravityAcc = 0;
-    this.lockTimer = 0;
-    this.lockResets = 0;
-    this.setAccent(COLORS[type]);
-    this.drawQueues();
-    if (this.collides(this.active, 0, 0)) { this.active = null; this.gameOver(); return false; }
-    return true;
-  };
-
-  Game.prototype.holdPiece = function () {
-    if (this.phase !== 'playing' || !this.active || this.holdLocked || this.clearing) return;
-    var swap = this.hold;
-    this.hold = this.active.type;
-    this.holdLocked = true;
-    this.sfx.play(520, 0.05, 'triangle', 0.03);
-    if (swap) {
-      this.active = this.makePiece(swap);
-      this.gravityAcc = this.lockTimer = this.lockResets = 0;
-      this.setAccent(COLORS[swap]);
-      if (this.collides(this.active, 0, 0)) { this.active = null; this.gameOver(); return; }
-      this.drawQueues();
-    } else {
-      this.spawn();
-    }
-  };
-
-  /* ---- collision & movement ---- */
-
-  Game.prototype.matrixOf = function (piece) { return ROT[piece.type][piece.rot]; };
-
-  Game.prototype.collides = function (piece, dx, dy, rot) {
-    var m = ROT[piece.type][rot === undefined ? piece.rot : rot];
-    var px = piece.x + dx, py = piece.y + dy;
-    var cols = this.cfg.cols, rows = this.cfg.rows;
-    for (var y = 0; y < m.length; y++) {
-      for (var x = 0; x < m.length; x++) {
-        if (!m[y][x]) continue;
-        var bx = px + x, by = py + y;
-        if (bx < 0 || bx >= cols || by >= rows) return true;
-        if (by >= 0 && this.board[by][bx]) return true; // above the ceiling is free
-      }
-    }
-    return false;
-  };
-
-  Game.prototype.pieceMoved = function () {
-    // Move reset: touching the floor restarts the lock timer, up to a cap.
-    if (this.collides(this.active, 0, 1) && this.lockResets < this.cfg.maxLockResets) {
-      this.lockTimer = 0;
-      this.lockResets++;
-    }
-  };
-
-  Game.prototype.move = function (dx) {
-    if (!this.active || this.clearing) return false;
-    if (this.collides(this.active, dx, 0)) return false;
-    this.active.x += dx;
-    this.pieceMoved();
-    this.sfx.play(220, 0.02, 'square', 0.018);
-    return true;
-  };
-
-  Game.prototype.rotate = function (dir) {
-    if (!this.active || this.clearing) return false;
-    var p = this.active;
-    if (p.type === 'O') return true;
-    var from = p.rot;
-    var to = (from + (dir > 0 ? 1 : 3)) % 4;
-    var table = p.type === 'I' ? KICKS_I : KICKS_JLSTZ;
-    var tests = table[from + '>' + to] || [[0, 0]];
-    for (var i = 0; i < tests.length; i++) {
-      var dx = tests[i][0], dy = tests[i][1];
-      if (!this.collides(p, dx, dy, to)) {
-        p.x += dx; p.y += dy; p.rot = to;
-        this.pieceMoved();
-        this.sfx.play(330, 0.035, 'triangle', 0.025);
-        return true;
-      }
-    }
-    return false;
-  };
-
-  Game.prototype.ghostY = function () {
-    var p = this.active, d = 0;
-    if (!p) return 0;
-    while (!this.collides(p, 0, d + 1)) d++;
-    return p.y + d;
-  };
-
-  Game.prototype.hardDrop = function () {
-    if (!this.active || this.clearing || this.phase !== 'playing') return;
-    var d = 0;
-    while (!this.collides(this.active, 0, d + 1)) d++;
-    this.active.y += d;
-    if (d) this.addScore(d * 2);
-    this.sfx.play(140, 0.07, 'square', 0.045);
-    this.lockPiece();
-  };
-
-  /* ---- locking, clearing, scoring ---- */
-
-  Game.prototype.lockPiece = function () {
-    var p = this.active;
-    if (!p) return;
-    var m = this.matrixOf(p);
-    var idx = TYPES.indexOf(p.type) + 1;
-    var aboveCeiling = true;
-    var y, x;
-
-    for (y = 0; y < m.length; y++) {
-      for (x = 0; x < m.length; x++) {
-        if (!m[y][x]) continue;
-        var by = p.y + y, bx = p.x + x;
-        if (by >= 0) { this.board[by][bx] = idx; aboveCeiling = false; }
-      }
+    const p = st.piece;
+    if (p) {
+      if (p !== view.piece) { view.piece = p; view.px = p.x; view.py = p.y; }
+      const k = 1 - Math.exp(-dt * 38);
+      view.px += (p.x - view.px) * k; view.py = p.y - view.py > 3 ? p.y : view.py + (p.y - view.py) * k;
     }
 
-    this.active = null;
-    this.holdLocked = false;
-    this.lockTimer = 0;
+    // Light thrown on the back wall, under everything else.
+    for (let y = HID; y < ROWS; y++) for (let x = 0; x < COLS; x++) { const c = st.board[y][x]; if (c) scene.glow(X + (x + 0.5) * s, Y + (y - HID + 0.5) * s, s * 1.5, c & 7, 0.10); }
+    if (p) for (const [cx, cy] of FORM[p.t][p.r]) scene.glow(X + (view.px + cx + 0.5) * s, Y + (view.py + cy - HID + 0.5) * s, s * 2.1, p.t, 0.17);
 
-    if (aboveCeiling) { this.gameOver(); return; }
+    for (let i = view.falls.length - 1; i >= 0; i--) { const f = view.falls[i]; f.t += dt * 1000; if (f.t >= f.ms) view.falls.splice(i, 1); }
+    for (let i = view.flashes.length - 1; i >= 0; i--) { const f = view.flashes[i]; f.t += dt; if (f.t > f.life) view.flashes.splice(i, 1); }
+    const lift = new Map(), lit = new Map();
+    for (const f of view.falls) { const u = f.t / f.ms, left = 1 - u * u; for (const [x, y, d] of f.cells) lift.set(y * COLS + x, d * left); }
+    for (const f of view.flashes) if (f.cells) { const v = 1 - f.t / f.life; for (const [x, y] of f.cells) lit.set(y * COLS + x, v * v * 0.75); }
 
-    var full = [];
-    for (y = 0; y < this.cfg.rows; y++) {
-      var complete = true;
-      for (x = 0; x < this.cfg.cols; x++) if (!this.board[y][x]) { complete = false; break; }
-      if (complete) full.push(y);
-    }
-
-    if (full.length) {
-      this.clearing = { rows: full, t: 0 };
-      this.sfx.play(full.length === 4 ? 880 : 620, 0.12, 'sine', 0.05);
-      this.emit('lineclear', { count: full.length, rows: full.slice() });
-    } else {
-      this.combo = -1;
-      this.recomputeStackTop();
-      this.spawn();
-    }
-  };
-
-  Game.prototype.finishClear = function () {
-    var rows = this.clearing.rows;
-    var n = rows.length;
-    this.clearing = null;
-
-    // Remove cleared rows from the top down, then pad the top with empties.
-    rows.sort(function (a, b) { return a - b; }).forEach(function (r) {
-      this.board.splice(r, 1);
-      this.board.unshift(new Uint8Array(this.cfg.cols));
-    }, this);
-
-    var isTetris = n === 4;
-    var points = LINE_SCORE[n] * this.level;
-    if (isTetris && this.b2b) points = Math.floor(points * 1.5);
-    this.combo++;
-    if (this.combo > 0) points += 50 * this.combo * this.level;
-    this.b2b = isTetris;
-
-    this.lines += n;
-    this.addScore(points);
-
-    var nextLevel = clamp(this.cfg.startLevel + Math.floor(this.lines / 10), 1, 20);
-    if (nextLevel !== this.level) {
-      this.level = nextLevel;
-      this.gravityMs = gravityFor(this.level);
-      this.sfx.play(1040, 0.14, 'triangle', 0.04);
-      this.emit('levelup', { level: this.level });
-    }
-
-    this.recomputeStackTop();
-    this.syncHud();
-    this.emit('score', { score: this.score, lines: this.lines, clear: CLEAR_NAME[n] });
-    this.spawn();
-  };
-
-  Game.prototype.addScore = function (points) {
-    this.score += points;
-    this.syncHud();
-  };
-
-  Game.prototype.recomputeStackTop = function () {
-    var rows = this.cfg.rows, cols = this.cfg.cols, y, x;
-    for (y = 0; y < rows; y++) {
-      for (x = 0; x < cols; x++) {
-        if (this.board[y][x]) { this.stackTop = y; return; }
-      }
-    }
-    this.stackTop = rows;
-  };
-
-  /* -------------------------------------------------------- 4. simulation */
-
-  Game.prototype.startLoop = function () {
-    if (this.raf) return;
-    this.lastTs = 0;
-    this.raf = requestAnimationFrame(this.onFrame);
-  };
-
-  Game.prototype.stopLoop = function () {
-    if (this.raf) cancelAnimationFrame(this.raf);
-    this.raf = 0;
-  };
-
-  Game.prototype.onFrame = function (ts) {
-    this.raf = requestAnimationFrame(this.onFrame);
-    if (!this.lastTs) this.lastTs = ts;
-    var dt = Math.min(ts - this.lastTs, 250); // a backgrounded tab must not fast-forward
-    this.lastTs = ts;
-
-    // Fixed-step updates keep physics identical on 60Hz and 120Hz screens.
-    this.acc += dt;
-    var guard = 0;
-    while (this.acc >= STEP_MS && guard++ < 8) {
-      this.step(STEP_MS);
-      this.acc -= STEP_MS;
-    }
-    this.render();
-  };
-
-  Game.prototype.step = function (dt) {
-    if (this.phase !== 'playing') return;
-
-    if (this.clearing) {
-      this.clearing.t += dt;
-      if (this.clearing.t >= this.cfg.clearFlashMs) this.finishClear();
-      return;
-    }
-    if (!this.active) return;
-
-    this.stepShift(dt);
-    this.stepGravity(dt);
-    this.stepLock(dt);
-  };
-
-  Game.prototype.stepShift = function (dt) {
-    if (!this.dasDir) return;
-    this.dasTimer += dt;
-    if (!this.dasCharged) {
-      if (this.dasTimer >= this.cfg.das) { this.dasCharged = true; this.arrAcc = 0; this.move(this.dasDir); }
-      return;
-    }
-    this.arrAcc += dt;
-    while (this.arrAcc >= this.cfg.arr) {
-      this.arrAcc -= this.cfg.arr;
-      if (!this.move(this.dasDir)) { this.arrAcc = 0; break; }
-    }
-  };
-
-  Game.prototype.stepGravity = function (dt) {
-    var interval = this.softDropping
-      ? Math.max(this.gravityMs / this.cfg.softDropFactor, 16)
-      : this.gravityMs;
-    this.gravityAcc += dt;
-    var guard = 0;
-    while (this.gravityAcc >= interval && guard++ < 24) {
-      this.gravityAcc -= interval;
-      if (this.collides(this.active, 0, 1)) { this.gravityAcc = 0; break; }
-      this.active.y++;
-      this.lockTimer = 0;
-      this.lockResets = 0;
-      if (this.softDropping) this.addScore(1);
-    }
-  };
-
-  Game.prototype.stepLock = function (dt) {
-    if (this.collides(this.active, 0, 1)) {
-      this.lockTimer += dt;
-      if (this.lockTimer >= this.cfg.lockDelay) this.lockPiece();
-    } else {
-      this.lockTimer = 0;
-    }
-  };
-
-  /* ---------------------------------------------------------- 5. renderer */
-
-  Game.prototype.syncViewport = function () {
-    // visualViewport tracks the real usable height on iOS when the URL bar
-    // expands or collapses; innerHeight alone leaves the pad clipped.
-    var vv = global.visualViewport;
-    var h = vv ? vv.height : global.innerHeight;
-    document.documentElement.style.setProperty('--app-h', Math.round(h) + 'px');
-  };
-
-  Game.prototype.layout = function () {
-    var stage = this.els.stage;
-    if (!stage) return;
-    var rect = stage.getBoundingClientRect();
-    var cols = this.cfg.cols, rows = this.cfg.rows;
-    var cell = Math.floor(Math.min(rect.width / cols, rect.height / rows));
-    cell = Math.max(cell, 6);
-
-    this.dpr = clamp(global.devicePixelRatio || 1, 1, 3);
-    this.cell = cell;
-
-    var cssW = cell * cols, cssH = cell * rows;
-    var board = this.els.board;
-    board.style.width = cssW + 'px';
-    board.style.height = cssH + 'px';
-    board.width = Math.round(cssW * this.dpr);
-    board.height = Math.round(cssH * this.dpr);
-    this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-
-    this.els.next.concat([this.els.hold]).forEach(function (c) {
-      if (!c) return;
-      var r = c.getBoundingClientRect();
-      c.width = Math.round(r.width * this.dpr);
-      c.height = Math.round(r.height * this.dpr);
-      var cx = c.getContext('2d');
-      cx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    }, this);
-
-    this.drawQueues();
-  };
-
-  Game.prototype.setAccent = function (color) {
-    (this.root || document.documentElement).style.setProperty('--accent', color);
-  };
-
-  /** Draw one mino: flat fill, rounded corner, one bright top edge. Enough
-      shape to read at 14px cells without turning into a bevelled 90s tile. */
-  Game.prototype.drawCell = function (ctx, cx, cy, size, color, alpha) {
-    var pad = Math.max(1, Math.round(size * 0.06));
-    var s = size - pad * 2;
-    var r = Math.max(1, Math.round(size * 0.16));
-    ctx.globalAlpha = alpha === undefined ? 1 : alpha;
-    ctx.fillStyle = color;
-    if (ctx.roundRect) {
-      ctx.beginPath();
-      ctx.roundRect(cx + pad, cy + pad, s, s, r);
-      ctx.fill();
-    } else {
-      ctx.fillRect(cx + pad, cy + pad, s, s);
-    }
-    ctx.globalAlpha = (alpha === undefined ? 1 : alpha) * 0.5;
-    ctx.fillStyle = 'rgba(255,255,255,0.55)';
-    ctx.fillRect(cx + pad + r * 0.4, cy + pad + Math.max(1, s * 0.08), s - r * 0.8, Math.max(1, s * 0.09));
-    ctx.globalAlpha = 1;
-  };
-
-  Game.prototype.render = function () {
-    var ctx = this.ctx;
-    if (!ctx || !this.cell) return;
-    var cell = this.cell, cols = this.cfg.cols, rows = this.cfg.rows;
-    var w = cell * cols, h = cell * rows;
-    var x, y;
-
-    ctx.fillStyle = '#0b111c';
-    ctx.fillRect(0, 0, w, h);
-
-    // grid
-    ctx.strokeStyle = 'rgba(120,150,200,0.07)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (x = 1; x < cols; x++) { ctx.moveTo(x * cell + 0.5, 0); ctx.lineTo(x * cell + 0.5, h); }
-    for (y = 1; y < rows; y++) { ctx.moveTo(0, y * cell + 0.5); ctx.lineTo(w, y * cell + 0.5); }
-    ctx.stroke();
-
-    // locked stack
-    for (y = 0; y < rows; y++) {
-      for (x = 0; x < cols; x++) {
-        var v = this.board[y][x];
-        if (v) this.drawCell(ctx, x * cell, y * cell, cell, COLORS[TYPES[v - 1]], 1);
-      }
-    }
-
-    // clear flash
-    if (this.clearing) {
-      var p = clamp(this.clearing.t / this.cfg.clearFlashMs, 0, 1);
-      ctx.globalAlpha = 1 - p;
-      ctx.fillStyle = '#ffffff';
-      this.clearing.rows.forEach(function (r) {
-        var inset = (cell * 0.5) * p;
-        ctx.fillRect(0, r * cell + inset, w, Math.max(0, cell - inset * 2));
-      });
-      ctx.globalAlpha = 1;
-    }
-
-    if (this.active && this.phase !== 'over') {
-      var m = this.matrixOf(this.active);
-      var color = COLORS[this.active.type];
-      var gy = this.ghostY();
-
-      // ghost — hidden once the piece has reached it, to avoid a doubled edge
-      ctx.strokeStyle = color;
-      ctx.lineWidth = Math.max(1, cell * 0.08);
-      for (y = 0; gy !== this.active.y && y < m.length; y++) {
-        for (x = 0; x < m.length; x++) {
-          if (!m[y][x]) continue;
-          var gx2 = (this.active.x + x) * cell, gy2 = (gy + y) * cell;
-          if (gy + y < 0) continue;
-          ctx.globalAlpha = 0.12;
-          ctx.fillStyle = color;
-          ctx.fillRect(gx2 + 2, gy2 + 2, cell - 4, cell - 4);
-          ctx.globalAlpha = 0.5;
-          ctx.strokeRect(gx2 + 2, gy2 + 2, cell - 4, cell - 4);
-        }
-      }
-      ctx.globalAlpha = 1;
-
-      // active piece, brighter as the lock timer fills
-      var lockGlow = this.lockTimer > 0 ? clamp(this.lockTimer / this.cfg.lockDelay, 0, 1) : 0;
-      for (y = 0; y < m.length; y++) {
-        for (x = 0; x < m.length; x++) {
-          if (!m[y][x]) continue;
-          var by = this.active.y + y;
-          if (by < 0) continue;
-          this.drawCell(ctx, (this.active.x + x) * cell, by * cell, cell, color, 1);
-          if (lockGlow > 0.05) {
-            ctx.globalAlpha = lockGlow * 0.4;
-            ctx.fillStyle = '#ffffff';
-            ctx.fillRect((this.active.x + x) * cell + 2, by * cell + 2, cell - 4, cell - 4);
-            ctx.globalAlpha = 1;
+    const at = (x, y) => (st.board[y] && st.board[y][x] || 0) >> 3;
+    const c = st.clear, q = c ? c.t / c.ms : 0;
+    if (phase === 'over') view.dark += dt * 26;
+    for (let y = 0; y < ROWS; y++) {
+      const going = c && c.rows.includes(y);
+      for (let x = 0; x < COLS; x++) {
+        const v = st.board[y][x];
+        if (!v) continue;
+        const k = v & 7, sy = Y + (y - HID - (lift.get(y * COLS + x) || 0)) * s;
+        if (sy < Y - s * 1.2) continue;
+        let flash = lit.get(y * COLS + x) || 0, alpha = 1;
+        if (going) {   // light runs out from the middle, and the glass breaks behind it
+          const u = clamp(q * 1.75 - Math.abs(x - 4.5) / 4.5 * 0.7, 0, 1);
+          flash = Math.min(1, u * 2.2);
+          if (u > 0.55) {
+            alpha = 0;
+            const id = y * COLS + x;
+            if (!view.broke.has(id)) { view.broke.add(id); scene.burst(X + x * s, sy, s, k, calm.matches ? 1 : c.rows.length > 3 ? 7 : 5, c.rows.length > 3 ? 1.25 : 1); }
           }
         }
+        if (phase === 'over' && st.over === 'top') flash = -clamp(view.dark - (y - HID), 0, 1);
+        if (alpha) scene.cell(X + x * s, sy, s, k, corners(v >> 3, at, x, y), sy < Y - 1 ? 0.55 : 1, flash);
       }
     }
+    if (!c) view.broke.clear();
 
-    var danger = this.phase === 'playing' && this.stackTop <= this.cfg.dangerRows;
-    if (this.els.stage.dataset.danger !== String(danger)) {
-      this.els.stage.dataset.danger = String(danger);
+    if (p) {
+      const g = E.ghost(st);
+      if (opts.ghost && g > p.y) for (const [cx, cy, m] of FORM[p.t][p.r]) if (g + cy >= HID) scene.cell(X + (p.x + cx) * s, Y + (g + cy - HID) * s, s, p.t, m, 0.75, 0, true);
+      const pulse = p.lock > 60 ? 0.16 * (p.lock / E.LOCK) : 0;
+      for (const [cx, cy, m] of FORM[p.t][p.r]) { const y = Y + (view.py + cy - HID) * s; scene.cell(X + (view.px + cx) * s, y, s, p.t, m, y < Y - s * 0.5 ? 0.6 : 1, pulse); }
     }
-  };
+    for (const f of view.flashes) if (f.trail) { const v = 1 - f.t / f.life; for (const [x, a, b] of f.trail) scene.trail(X + x * s, Y + Math.max(0, a - HID) * s, Y + (b - HID) * s, s, f.k, v * 0.5); }
 
-  Game.prototype.drawMini = function (canvas, type) {
-    if (!canvas) return;
-    var cx = canvas.getContext('2d');
-    var w = canvas.width / this.dpr, h = canvas.height / this.dpr;
-    cx.clearRect(0, 0, w, h);
-    if (!type) return;
+    panels.forEach((b) => scene.panel(b));
+    mini(st.hold, holdBox, st.held ? 0.35 : 1);
+    nextBoxes.forEach((b, i) => mini(st.queue[i], b, 1 - i * 0.08, i ? 0.86 : 1));
+    scene.fly(dt);
+    scene.end();
+  }
 
-    var m = ROT[type][0];
-    var minX = 99, maxX = -1, minY = 99, maxY = -1, x, y;
-    for (y = 0; y < m.length; y++) {
-      for (x = 0; x < m.length; x++) {
-        if (!m[y][x]) continue;
-        if (x < minX) minX = x; if (x > maxX) maxX = x;
-        if (y < minY) minY = y; if (y > maxY) maxY = y;
+  /* ---------- the first screen: the name in glass, and pieces drifting down the falls ---------- */
+
+  const LETTERS = { C: '111 100 100 100 111', A: '111 101 111 101 101', S: '111 100 111 001 111', D: '1110 1011 1001 1011 1110', E: '111 100 110 100 111' };
+  const SPAN = 28;                         // the whole name, in cells
+  const NAME = [...'CASCADE'].map((ch, i) => {
+    const rows = LETTERS[ch].split(' '), on = (x, y) => !!rows[y] && rows[y][x] === '1', cells = [];
+    const mask = (x, y) => (on(x, y) ? on(x, y - 1) | on(x + 1, y) << 1 | on(x, y + 1) << 2 | on(x - 1, y) << 3 : 0);
+    for (let y = 0; y < 5; y++) for (let x = 0; x < 4; x++) if (on(x, y)) cells.push([x, y, corners(mask(x, y), mask, x, y)]);
+    return { k: [1, 6, 4, 2, 7, 5, 3][i], at: i * 4 + (i > 5 ? 1 : 0), cells };
+  });
+  const DRIFT = Array.from({ length: 11 }, (_, i) => ({ t: 1 + (i * 3) % 7, r: i % 4, x: (i * 0.37 + 0.05) % 1, at: (i * 0.618) % 1, far: i % 3 }));
+  let homeAt = 0;
+
+  function paintHome(dt, now) {
+    const W = scene.w, H = scene.h, wide = W > H && H < 561, age = (now - homeAt) / 1000;
+    scene.begin({ level: 1 + Math.floor(view.time / 14) % FALLS, dt, dim: 1, danger: 0, well: null, time: view.time });
+    const area = wide ? W * 0.48 : W, u0 = Math.min((area - 28) / SPAN, 24), x0 = (area - u0 * SPAN) / 2;
+    const y0 = wide ? H * 0.42 : Math.max(76, H * 0.17);
+    for (const d of DRIFT) {
+      const s = [15, 24, 38][d.far] * Math.min(1.5, Math.max(1, Math.min(W, H) / 390)), span = H + s * 8;
+      const y = ((d.at * span + view.time * [16, 27, 44][d.far]) % span) - s * 4, x = d.x * (W + s) - s * 2;
+      const near = x < area ? clamp(1.35 - Math.abs(y + s * 1.5 - y0 - u0 * 2.5) / (u0 * 2.5 + s * 3), 0, 1) : 0;      // pieces thin out behind the name
+      for (const [cx, cy, m] of FORM[d.t][d.r]) scene.cell(x + cx * s, y + cy * s, s, d.t, m, [0.2, 0.3, 0.42][d.far] * (1 - near * 0.85));
+    }
+    const s = u0;
+    NAME.forEach((l, i) => {
+      const u = calm.matches ? 1 : clamp((age - i * 0.07) / 0.55, 0, 1), fall = (1 - u) ** 2 * (y0 + s * 6);
+      for (const [cx, cy] of l.cells) scene.glow(x0 + (l.at + cx + 0.5) * s, y0 - fall + (cy + 0.5) * s, s * 2.4, l.k, 0.10 * u);
+      const sweep = clamp(1 - Math.abs(age - 1 - i * 0.07) / 0.16, 0, 1) * 0.6;
+      for (const [cx, cy, m] of l.cells) scene.cell(x0 + (l.at + cx) * s, y0 - fall + cy * s, s, l.k, m, 1, sweep);
+    });
+    scene.fly(dt);
+    scene.end();
+  }
+
+  /* ----------------------------------------------------------
+     4. The clock
+     ---------------------------------------------------------- */
+
+  const RATE = { calm: [210, 62], normal: [150, 36], fast: [105, 16] };   // wait before repeating, then each step
+  const held = { dir: 0, t: 0, soft: false };
+  let last = 0, owed = 0, slow = 0, frames = 0, countAt = 0;
+
+  function frame(now) {
+    requestAnimationFrame(frame);
+    const dt = clamp((now - last) / 1000, 0, 0.1);
+    last = now;
+    if (document.hidden) return;
+    // On a phone that can't keep up, draw fewer pixels rather than fewer frames.
+    if (phase === 'play' && dt < 0.1) { slow += dt; if (++frames === 90) { if (slow / 90 > 0.022 && quality > 1.5) { quality = quality > 2 ? 2 : 1.5; layout(); } slow = frames = 0; } }
+
+    if (phase === 'home') { view.time += calm.matches ? 0 : dt; paintHome(dt, now); return; }
+    if (phase === 'pause') return;           // nothing moves, so nothing is drawn
+    if (!calm.matches) view.time += dt * (1 + st.level * 0.05);
+
+    if (phase === 'count') {
+      const n = 3 - Math.floor((now - countAt) / 600);
+      if (n < 1) { $('count').hidden = true; phase = 'play'; owed = 0; } else if ($('count').textContent !== String(n)) { $('count').textContent = n; sound.tick(); }
+    }
+    if (phase === 'play') {
+      owed += dt * 1000;
+      while (owed >= E.STEP && phase === 'play') {
+        owed -= E.STEP;
+        if (held.dir) {
+          const [wait, each] = RATE[opts.speed] || RATE.normal;
+          held.t += E.STEP;
+          while (held.t >= wait) { held.t -= each; if (!E.move(st, held.dir)) { held.t = Math.min(held.t, wait); break; } }
+        }
+        E.step(st, held.soft);
+        news();
       }
+      music.play();
+      hud();
     }
-    var pw = maxX - minX + 1, ph = maxY - minY + 1;
-    var cell = Math.floor(Math.min((w - 8) / pw, (h - 8) / ph));
-    var ox = (w - pw * cell) / 2, oy = (h - ph * cell) / 2;
-    for (y = minY; y <= maxY; y++) {
-      for (x = minX; x <= maxX; x++) {
-        if (!m[y][x]) continue;
-        this.drawCell(cx, ox + (x - minX) * cell, oy + (y - minY) * cell, cell, COLORS[type], 1);
-      }
+    if (phase !== 'home') paint(dt, now);
+  }
+
+  /** Turn what the engine did into light and sound. */
+  function news() {
+    for (const e of st.ev.splice(0)) {
+      if (e.k === 'move') sound.move();
+      else if (e.k === 'turn') sound.turn();
+      else if (e.k === 'hold') sound.hold();
+      else if (e.k === 'spawn') swipe.fresh = true;
+      else if (e.k === 'drop') {
+        const cols = new Map();
+        for (const [x, y] of SHAPE[e.t][e.r]) { const top = cols.get(e.x + x); if (top === undefined || y < top) cols.set(e.x + x, y); }
+        if (e.d > 1) view.flashes.push({ t: 0, life: 0.26, k: e.t, trail: [...cols].map(([x, y]) => [x, e.y - e.d + y, e.y + y]) });
+        view.vel += calm.matches ? 0 : Math.min(150, 50 + e.d * 7);
+        sound.drop();
+      } else if (e.k === 'lock') {
+        view.flashes.push({ t: 0, life: 0.24, cells: e.cells });
+        sound.lock();
+        save();
+      } else if (e.k === 'award') {
+        const big = [];
+        if (e.chain > 1) big.push(`Chain ×${e.chain}`);
+        else if (e.n > 1 || e.s) big.push(e.name);
+        const more = [];
+        if (e.again) more.push('Back to back');
+        if (e.combo > 0 && e.chain < 2) more.push(`Combo ×${e.combo + 1}`);
+        if (e.empty) more.push('Clean board');
+        more.push('+' + num(e.pts));
+        call(big[0] || '', more.join('\n'));
+        if (e.n >= 4 || e.empty) { scene.pulse = 1; view.shake = 1; }
+        if (e.n) sound.clear(e.n, e.chain + Math.max(0, e.combo)); else sound.turn();
+      } else if (e.k === 'fall') { view.falls.push({ cells: e.cells, ms: e.ms, t: 0 }); if (st.mode === 'chain') setTimeout(() => { if (phase === 'play') sound.lock(); }, e.ms); } else if (e.k === 'level') { scene.pulse = 1; sound.level(); setTimeout(() => { if (phase === 'play') call(`Level ${e.level}`, ''); }, 650); } else if (e.k === 'over') finish();
     }
-  };
+  }
 
-  Game.prototype.drawQueues = function () {
-    this.drawMini(this.els.hold, this.hold);
-    if (this.els.hold) this.els.hold.dataset.locked = String(this.holdLocked);
-    for (var i = 0; i < this.els.next.length; i++) {
-      this.drawMini(this.els.next[i], this.queue[i]);
+  let shownMode = '';
+  const put = (el, text) => { if (el.textContent !== text) el.textContent = text; };
+  function hud() {
+    const { mode } = st;
+    view.shown += (st.score - view.shown) * 0.22;
+    if (st.score - view.shown < 1) view.shown = st.score;
+    const best = bests[mode];
+    put($('main'), mode === 'sprint' ? clock(st.time, true) : num(view.shown + 0.5));
+    put($('sub'), best ? `Best ${mode === 'sprint' ? clock(best, true) : num(Math.max(best, st.score))}` : MODES[mode].name);
+    if (shownMode !== mode) {
+      shownMode = mode;
+      $('facts').textContent = '';
+      for (const name of mode === 'sprint' ? ['To go'] : mode === 'ultra' ? ['Time', 'Lines'] : ['Level', 'Lines']) { const d = document.createElement('div'), t = document.createElement('dt'); t.textContent = name; d.append(t, document.createElement('dd')); $('facts').append(d); }
     }
-  };
+    const f = $('facts').querySelectorAll('dd');
+    if (mode === 'sprint') put(f[0], String(Math.max(0, MODES.sprint.lines - st.lines)));
+    else { put(f[0], mode === 'ultra' ? clock(Math.ceil((MODES.ultra.time - st.time) / 1000) * 1000) : String(st.level)); put(f[1], String(st.lines)); }
+  }
 
-  Game.prototype.syncHud = function () {
-    if (!this.els) return;
-    this.els.score.textContent = this.score;
-    this.els.level.textContent = this.level;
-    this.els.lines.textContent = this.lines;
-    this.els.best.textContent = Math.max(this.best, this.score);
-  };
+  function call(big, small) {
+    const el = $('call');
+    el.firstElementChild.textContent = big; el.lastElementChild.textContent = small;
+    el.classList.remove('go'); void el.offsetWidth; el.classList.add('go');
+  }
 
-  Game.prototype.showVeil = function (opts) {
-    var e = this.els;
-    e.veilEyebrow.textContent = opts.eyebrow;
-    e.veilTitle.textContent = opts.title;
-    e.veilBody.textContent = opts.body;
-    e.veilAction.textContent = opts.action;
-    e.veil.hidden = false;
-  };
+  /* ----------------------------------------------------------
+     5. Coming and going
+     ---------------------------------------------------------- */
 
-  Game.prototype.hideVeil = function () { this.els.veil.hidden = true; };
+  function enter() {
+    $('home').hidden = true;
+    root.dataset.playing = '';
+    Object.assign(view, { piece: null, nudge: 0, vel: 0, shake: 0, danger: 0, shown: st.score, dark: 0 });
+    view.flashes.length = view.falls.length = 0;
+    view.broke.clear();
+    shownMode = '';
+    $('call').classList.remove('go');
+    letGo();
+    hud();        // the text decides how big the boxes are, so it goes in first
+    layout();
+    $('tip').hidden = opts.taught;
+    count();
+  }
+  function begin(mode) {
+    st = E.newGame(mode, mode === 'marathon' ? opts.level : 1);
+    st.ev.length = 0;
+    enter();
+    save();
+  }
+  function count() { phase = 'count'; countAt = performance.now(); $('count').textContent = ''; $('count').hidden = false; }
 
-  Game.prototype.toast = function (message, actionLabel, onAction) {
-    var t = this.els.toast;
-    if (!t) return;
-    t.textContent = message;
-    if (actionLabel) {
-      var b = document.createElement('button');
-      b.type = 'button';
-      b.textContent = actionLabel;
-      b.addEventListener('click', onAction);
-      t.appendChild(b);
-    }
-    t.hidden = false;
-  };
+  function pause() {
+    if (phase !== 'play' && phase !== 'count') return;
+    phase = 'pause';
+    letGo();
+    save();
+    $('count').hidden = true;
+    sheet('pause');
+  }
+  function sheet(kind) {
+    $('in-game').hidden = kind !== 'pause';
+    $('t-pause').textContent = kind === 'pause' ? 'Paused' : 'Options';
+    $('d-pause').showModal();
+  }
+  $('d-pause').addEventListener('close', () => { if (phase === 'pause') count(); });
 
-  /* ------------------------------------------------------------- 6. input */
+  function home() {
+    phase = 'home';
+    st = null;
+    letGo();
+    delete root.dataset.playing;
+    homeAt = performance.now();
+    const g = E.revive(read(KEYS.game));
+    $('h-resume').hidden = !g;
+    if (g) $('h-resume').lastElementChild.textContent = `${MODES[g.mode].name}, ${g.mode === 'sprint' ? clock(g.time) : num(g.score)}`;
+    const text = { marathon: 'Faster every ten lines', sprint: '40 lines, fast', ultra: 'Score all you can', chain: 'Colours fuse, loose blocks fall and chain' };
+    document.querySelectorAll('[data-mode]').forEach((b) => {
+      const m = b.dataset.mode, v = bests[m];
+      b.lastElementChild.textContent = v ? `Best ${m === 'sprint' ? clock(v, true) : num(v)}` : text[m];
+    });
+    levelText();
+    $('home').hidden = false;
+    $('home').scrollTop = 0;
+  }
 
-  var KEYMAP = {
-    ArrowLeft: 'left', KeyA: 'left',
-    ArrowRight: 'right', KeyD: 'right',
-    ArrowDown: 'softDrop', KeyS: 'softDrop',
-    Space: 'hardDrop',
-    ArrowUp: 'rotateCW', KeyX: 'rotateCW',
-    KeyZ: 'rotateCCW', ControlLeft: 'rotateCCW', ControlRight: 'rotateCCW',
-    KeyC: 'hold', ShiftLeft: 'hold', ShiftRight: 'hold',
-    KeyP: 'pause', Escape: 'pause'
-  };
+  function finish() {
+    phase = 'over';
+    letGo();
+    forget(KEYS.game);
+    const game = st, { mode } = st, done = st.over === 'done', timed = mode === 'sprint';
+    const before = bests[mode], value = timed ? st.time : st.score;
+    const record = timed ? done && (!before || value < before) : value > before;
+    if (record) { bests[mode] = value; write(KEYS.best, bests); }
+    view.dark = 0;
+    if (done) { sound.win(); scene.pulse = 1; } else sound.over();
+    hud();
+    $('t-over').textContent = done ? (timed ? 'Forty lines' : 'Time') : 'Stacked out';
+    $('o-score').textContent = timed && done ? clock(value, true) : num(st.score);
+    $('o-note').textContent = record ? (before ? `New best. The old one was ${timed ? clock(before, true) : num(before)}.` : 'Your first best to beat.') : timed && !done ? `${MODES.sprint.lines - st.lines} lines short.` : `Your best is ${timed ? clock(before, true) : num(before)}.`;
+    const list = [['Lines', st.lines], timed ? ['Pieces a second', (st.pieces / Math.max(1, st.time / 1000)).toFixed(1)] : ['Level', st.level], ['Four at once', st.quads], mode === 'chain' ? ['Longest chain', st.bestChain] : ['T-spins', st.spins], ['Best combo', st.bestCombo + 1 > 1 ? '×' + (st.bestCombo + 1) : '–'], ['Time', clock(st.time)]];
+    $('o-list').textContent = '';
+    for (const [k, v] of list) { const d = document.createElement('div'), a = document.createElement('dt'), b = document.createElement('dd'); a.textContent = k; b.textContent = v; d.append(a, b); $('o-list').append(d); }
+    setTimeout(() => { if (phase === 'over' && st === game) $('d-over').showModal(); }, done ? 700 : 1250);
+  }
+  let again = false;
+  $('o-again').addEventListener('click', () => { again = true; $('d-over').close(); });
+  $('d-over').addEventListener('close', () => { if (phase !== 'over') return; const { mode } = st; if (again) { again = false; begin(mode); } else home(); });
 
-  Game.prototype.press = function (action, btn) {
-    if (btn) btn.dataset.pressed = 'true';
-    this.sfx.unlock();
+  document.querySelectorAll('dialog').forEach((d) => d.addEventListener('click', (e) => {
+    if (e.target.closest('[data-close]')) { d.close(); return; }
+    if (e.target !== d) return;
+    const r = d.getBoundingClientRect();   // a tap on the backdrop lands on the dialog itself
+    if (e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right) d.close();
+  }));
 
-    if (action === 'pause') { this.togglePause(); return; }
-    if (this.phase === 'idle' || this.phase === 'over') { this.start(); return; }
-    if (this.phase !== 'playing') return;
+  document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => begin(b.dataset.mode)));
+  $('h-resume').addEventListener('click', () => { const g = E.revive(read(KEYS.game)); if (g) { st = g; enter(); } else { forget(KEYS.game); home(); } });
+  $('h-how').addEventListener('click', () => $('d-how').showModal());
+  $('h-opts').addEventListener('click', () => sheet('options'));
+  $('b-pause').addEventListener('click', pause);
+  $('p-again').addEventListener('click', () => { const { mode } = st; phase = 'home'; $('d-pause').close(); begin(mode); });
+  $('p-home').addEventListener('click', () => { phase = 'home'; $('d-pause').close(); home(); });
 
-    switch (action) {
-      case 'left':
-      case 'right':
-        var dir = action === 'left' ? -1 : 1;
-        this.move(dir);
-        this.dasDir = dir;
-        this.dasTimer = 0;
-        this.dasCharged = false;
-        this.arrAcc = 0;
-        break;
-      case 'softDrop':
-        // Prime the accumulator with exactly one soft-drop interval so the
-        // press lands a single cell on the next step. Priming it with the
-        // full gravity interval would empty into ~20 cells at once.
-        this.softDropping = true;
-        this.gravityAcc = Math.max(this.gravityMs / this.cfg.softDropFactor, 16);
-        break;
-      case 'hardDrop': this.hardDrop(); break;
-      case 'rotateCW': this.rotate(1); break;
-      case 'rotateCCW': this.rotate(-1); break;
-      case 'hold': this.holdPiece(); break;
-    }
-  };
+  function levelText() {
+    $('level').querySelector('output').textContent = `Level ${opts.level}`;
+    $('lv-less').disabled = opts.level <= 1; $('lv-more').disabled = opts.level >= 15;
+  }
+  const setLevel = (d) => { opts.level = clamp(opts.level + d, 1, 15); keep(); levelText(); sound.tick(); };
+  $('lv-less').addEventListener('click', () => setLevel(-1));
+  $('lv-more').addEventListener('click', () => setLevel(1));
 
-  Game.prototype.release = function (action, btn) {
-    if (btn) btn.dataset.pressed = 'false';
-    if ((action === 'left' && this.dasDir === -1) || (action === 'right' && this.dasDir === 1)) {
-      this.dasDir = 0;
-      this.dasCharged = false;
-    }
-    if (action === 'softDrop') { this.softDropping = false; this.gravityAcc = 0; }
-  };
+  const apply = () => { root.toggleAttribute('data-nopad', !opts.pad); music.set(); };
+  document.querySelectorAll('[data-opt]').forEach((el) => {
+    el.checked = opts[el.dataset.opt];
+    el.addEventListener('change', () => { opts[el.dataset.opt] = el.checked; keep(); apply(); if (st) { layout(); paint(0, performance.now()); } });
+  });
+  const speeds = [...$('o-speed').children], showSpeed = () => speeds.forEach((b) => b.setAttribute('aria-checked', b.dataset.v === opts.speed));
+  speeds.forEach((b) => b.addEventListener('click', () => { opts.speed = b.dataset.v; keep(); showSpeed(); sound.tick(); }));
+  showSpeed();
 
-  Game.prototype.releaseAll = function () {
-    this.dasDir = 0;
-    this.dasCharged = false;
-    this.softDropping = false;
-    this.touches.clear();
-    if (this.els && this.els.pad) {
-      Array.prototype.forEach.call(this.els.pad.querySelectorAll('.pad__btn'), function (b) {
-        b.dataset.pressed = 'false';
-      });
-    }
-  };
+  /* ----------------------------------------------------------
+     6. Hands
+     ---------------------------------------------------------- */
 
-  Game.prototype.buttonAt = function (clientX, clientY) {
-    var el = document.elementFromPoint(clientX, clientY);
-    return el && el.closest ? el.closest('.pad__btn') : null;
-  };
+  function act(name) {
+    if (name === 'left' || name === 'right') { held.dir = name === 'left' ? -1 : 1; held.t = 0; if (phase === 'play') E.move(st, held.dir); } else if (name === 'soft') { held.soft = true; if (phase === 'play') E.down(st); } else if (phase !== 'play') return;
+    else if (name === 'cw') E.rotate(st, 1);
+    else if (name === 'ccw') E.rotate(st, -1);
+    else if (name === 'drop') E.drop(st);
+    else if (name === 'hold') E.hold(st);
+    if (phase === 'play') news();
+  }
+  function release(name) {
+    if ((name === 'left' && held.dir < 0) || (name === 'right' && held.dir > 0)) held.dir = 0;
+    if (name === 'soft') held.soft = false;
+  }
+  function letGo() { held.dir = 0; held.soft = false; fingers.clear(); swipe.id = null; document.querySelectorAll('#pad .on').forEach((b) => b.classList.remove('on')); }
 
-  Game.prototype.onTouchStart = function (e) {
-    this.usingTouch = true;
-    if (e.cancelable) e.preventDefault(); // kills double-tap zoom and ghost clicks
-    for (var i = 0; i < e.changedTouches.length; i++) {
-      var t = e.changedTouches[i];
-      var btn = this.buttonAt(t.clientX, t.clientY);
-      if (!btn) continue;
-      this.touches.set(t.identifier, btn);
-      this.press(btn.dataset.action, btn);
-    }
-  };
-
-  Game.prototype.onTouchMove = function (e) {
-    if (e.cancelable) e.preventDefault(); // no panning, pinching or edge-swipe
-    for (var i = 0; i < e.changedTouches.length; i++) {
-      var t = e.changedTouches[i];
-      var prev = this.touches.get(t.identifier) || null;
-      var btn = this.buttonAt(t.clientX, t.clientY);
-      if (prev === btn) continue;
-      if (prev) this.release(prev.dataset.action, prev);
-      if (btn) {
-        this.touches.set(t.identifier, btn);
-        this.press(btn.dataset.action, btn);
-      } else {
-        this.touches.delete(t.identifier);
-      }
-    }
-  };
-
-  Game.prototype.onTouchEnd = function (e) {
-    if (e.cancelable) e.preventDefault();
-    for (var i = 0; i < e.changedTouches.length; i++) {
-      var t = e.changedTouches[i];
-      var btn = this.touches.get(t.identifier);
-      if (btn) { this.release(btn.dataset.action, btn); this.touches.delete(t.identifier); }
-    }
-  };
-
-  Game.prototype.onMouseDown = function (e) {
-    if (this.usingTouch) return; // touch already handled it
-    var btn = this.buttonAt(e.clientX, e.clientY);
-    if (!btn) return;
+  // Buttons. A thumb may slide from one to the next.
+  const fingers = new Map();
+  const press = (id, b) => { fingers.set(id, b); b.classList.add('on'); act(b.dataset.act); };
+  const lift = (id) => { const b = fingers.get(id); if (b) { b.classList.remove('on'); release(b.dataset.act); fingers.delete(id); } };
+  const pad = $('pad');
+  pad.addEventListener('pointerdown', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
     e.preventDefault();
-    this.mouseBtn = btn;
-    this.press(btn.dataset.action, btn);
-  };
+    if (b.hasPointerCapture && b.hasPointerCapture(e.pointerId)) b.releasePointerCapture(e.pointerId);
+    press(e.pointerId, b);
+  });
+  addEventListener('pointermove', (e) => {
+    const was = fingers.get(e.pointerId);
+    if (!was) return;
+    const el = document.elementFromPoint(e.clientX, e.clientY), b = el && el.closest('#pad button');
+    if (!b || b === was) return;
+    if (!['left', 'right', 'soft'].includes(b.dataset.act)) return;   // sliding never turns or drops by accident
+    lift(e.pointerId); press(e.pointerId, b);
+  });
+  addEventListener('pointerup', (e) => lift(e.pointerId));
+  addEventListener('pointercancel', (e) => lift(e.pointerId));
+  pad.addEventListener('click', (e) => { if (e.detail === 0) { const b = e.target.closest('button'); if (b) { act(b.dataset.act); release(b.dataset.act); } } });   // screen readers
 
-  Game.prototype.onMouseUp = function () {
-    if (!this.mouseBtn) return;
-    this.release(this.mouseBtn.dataset.action, this.mouseBtn);
-    this.mouseBtn = null;
-  };
-
-  Game.prototype.onKeyDown = function (e) {
-    var action = KEYMAP[e.code];
-    if (!action) return;
+  // Swipes, anywhere on the board or beside it.
+  const swipe = { id: null, x: 0, y: 0, x0: 0, y0: 0, t0: 0, way: '', fresh: false, track: [] };
+  const stage = $('stage');
+  stage.addEventListener('pointerdown', (e) => {
+    if (swipe.id !== null || (phase !== 'play' && phase !== 'count')) return;
     e.preventDefault();
-    if (e.repeat) return; // our DAS handles repeats, not the OS
-    this.press(action, null);
+    stage.setPointerCapture(e.pointerId);
+    Object.assign(swipe, { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t0: e.timeStamp, way: '', fresh: false, track: [[e.timeStamp, e.clientX, e.clientY]] });
+  });
+  const pace = (now) => {   // recent speed, in px per ms
+    const t = swipe.track, b = t[t.length - 1];
+    if (now - b[0] > 80) return [0, 0];                       // it stopped before lifting
+    const a = t.find((p) => b[0] - p[0] < 90) || t[0], d = Math.max(8, b[0] - a[0]);
+    return [(b[1] - a[1]) / d, (b[2] - a[2]) / d];
   };
-
-  Game.prototype.onKeyUp = function (e) {
-    var action = KEYMAP[e.code];
-    if (!action) return;
-    this.release(action, null);
-  };
-
-  Game.prototype.onResize = function () {
-    this.syncViewport();
-    this.layout();
-  };
-
-  Game.prototype.onVisibility = function () {
-    if (document.hidden) this.pause();
-  };
-
-  Game.prototype.bindInput = function () {
-    var pad = this.els.pad, opts = { passive: false };
-
-    pad.addEventListener('touchstart', this.onTouchStart, opts);
-    pad.addEventListener('touchmove', this.onTouchMove, opts);
-    pad.addEventListener('touchend', this.onTouchEnd, opts);
-    pad.addEventListener('touchcancel', this.onTouchEnd, opts);
-    pad.addEventListener('mousedown', this.onMouseDown);
-    global.addEventListener('mouseup', this.onMouseUp);
-    pad.addEventListener('contextmenu', this.blockGesture);
-
-    // Page-level gesture suppression: nothing here scrolls or zooms.
-    document.addEventListener('touchmove', this.blockGesture, opts);
-    document.addEventListener('gesturestart', this.blockGesture, opts);
-    document.addEventListener('gesturechange', this.blockGesture, opts);
-    document.addEventListener('dblclick', this.blockGesture, opts);
-
-    global.addEventListener('keydown', this.onKeyDown);
-    global.addEventListener('keyup', this.onKeyUp);
-    global.addEventListener('blur', this.releaseAll.bind(this));
-    document.addEventListener('visibilitychange', this.onVisibility);
-
-    global.addEventListener('resize', this.onResize);
-    global.addEventListener('orientationchange', this.onResize);
-    if (global.visualViewport) {
-      global.visualViewport.addEventListener('resize', this.onResize);
-      global.visualViewport.addEventListener('scroll', this.onResize);
+  stage.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== swipe.id) return;
+    swipe.track.push([e.timeStamp, e.clientX, e.clientY]);
+    if (swipe.track.length > 12) swipe.track.shift();
+    const dx = e.clientX - swipe.x0, dy = e.clientY - swipe.y0;
+    if (!swipe.way && Math.hypot(dx, dy) > 9) { swipe.way = Math.abs(dx) > Math.abs(dy) * 0.9 ? 'x' : 'y'; if (swipe.way === 'x') swipe.x = swipe.x0 + Math.sign(dx) * 4; swipe.y = e.clientY; }
+    if (phase !== 'play') { swipe.x = e.clientX; return; }
+    const unit = Math.max(16, well.cell * 0.92);
+    if (swipe.way === 'x') {
+      while (Math.abs(e.clientX - swipe.x) >= unit) { const s = Math.sign(e.clientX - swipe.x); swipe.x += s * unit; E.move(st, s); }
+      // Turning the drag downwards starts lowering without lifting the finger.
+      if (e.clientY - swipe.y > unit * 1.8 && Math.abs(pace(e.timeStamp)[1]) > Math.abs(pace(e.timeStamp)[0]) * 2) { swipe.way = 'y'; swipe.y = e.clientY; }
+    } else if (swipe.way === 'y') {
+      if (swipe.fresh) return;                       // the piece it was lowering has landed; leave the next one alone
+      if (pace(e.timeStamp)[1] > 0.75) return;                  // quick enough to be a flick: wait for the finger to lift
+      while (e.clientY - swipe.y >= unit * 0.8) { swipe.y += unit * 0.8; E.down(st); }
+      if (e.clientY < swipe.y) swipe.y = e.clientY;
+      if (Math.abs(e.clientX - swipe.x) > unit * 1.6 && Math.abs(pace(e.timeStamp)[0]) > Math.abs(pace(e.timeStamp)[1]) * 2) { swipe.way = 'x'; swipe.x = e.clientX; swipe.y = e.clientY; }
     }
-    if (global.ResizeObserver) {
-      this.ro = new ResizeObserver(this.layout.bind(this));
-      this.ro.observe(this.els.stage);
-    }
-
-    var self = this;
-    this.els.veilAction.addEventListener('click', function () {
-      this.blur();
-      if (self.phase === 'paused') self.resume(); else self.start();
-    });
-    this.els.pause.addEventListener('click', function () { this.blur(); self.togglePause(); });
-    this.els.sound.addEventListener('click', function () {
-      self.sfx.enabled = !self.sfx.enabled;
-      this.setAttribute('aria-pressed', String(self.sfx.enabled));
-      this.setAttribute('aria-label', self.sfx.enabled ? 'Sound on' : 'Sound off');
-      if (self.sfx.enabled) self.sfx.play(660, 0.05, 'triangle', 0.03);
-    });
-  };
-
-  Game.prototype.unbindInput = function () {
-    var pad = this.els && this.els.pad;
-    if (pad) {
-      pad.removeEventListener('touchstart', this.onTouchStart);
-      pad.removeEventListener('touchmove', this.onTouchMove);
-      pad.removeEventListener('touchend', this.onTouchEnd);
-      pad.removeEventListener('touchcancel', this.onTouchEnd);
-      pad.removeEventListener('mousedown', this.onMouseDown);
-    }
-    global.removeEventListener('mouseup', this.onMouseUp);
-    document.removeEventListener('touchmove', this.blockGesture);
-    document.removeEventListener('gesturestart', this.blockGesture);
-    document.removeEventListener('gesturechange', this.blockGesture);
-    document.removeEventListener('dblclick', this.blockGesture);
-    global.removeEventListener('keydown', this.onKeyDown);
-    global.removeEventListener('keyup', this.onKeyUp);
-    global.removeEventListener('resize', this.onResize);
-    global.removeEventListener('orientationchange', this.onResize);
-    if (global.visualViewport) {
-      global.visualViewport.removeEventListener('resize', this.onResize);
-      global.visualViewport.removeEventListener('scroll', this.onResize);
-    }
-    document.removeEventListener('visibilitychange', this.onVisibility);
-    if (this.ro) this.ro.disconnect();
-  };
-
-  /* ------------------------------------------------- 7. module + bootstrap */
-
-  var CascadeGame = {
-    id: DEFAULTS.id,
-    title: DEFAULTS.title,
-    version: VERSION,
-    configUrl: './game.config.json',
-    /** Arcade shells call this instead of relying on auto-boot. */
-    create: function (options) { return new Game(options); },
-    /** Loads game.config.json (cached by the service worker), then mounts. */
-    boot: function (options) {
-      var opts = options || {};
-      return loadConfig(opts.configUrl || CascadeGame.configUrl).then(function (fileCfg) {
-        var game = new Game(Object.assign({}, fileCfg, opts.settings));
-        game.mount(opts.root || '[data-cascade-host]');
-        return game;
-      });
-    }
-  };
-
-  function loadConfig(url) {
-    if (!global.fetch) return Promise.resolve({});
-    return fetch(url).then(function (r) {
-      if (!r.ok) throw new Error('config ' + r.status);
-      return r.json();
-    }).then(function (json) {
-      return (json && json.settings) || {};
-    }).catch(function () {
-      return {}; // defaults are always playable, config is an enhancement
-    });
+    news();
+  });
+  function endSwipe(e) {
+    if (e.pointerId !== swipe.id) return;
+    swipe.id = null;
+    if (e.type === 'pointercancel' || phase !== 'play') return;
+    const [vx, vy] = pace(e.timeStamp), dy = e.clientY - swipe.y0;
+    if (!swipe.way) { if (e.timeStamp - swipe.t0 < 350) E.rotate(st, 1); } else if (!swipe.fresh && vy > 0.55 && vy > Math.abs(vx) * 1.3 && dy > 24) E.drop(st);
+    else if (!swipe.fresh && vy < -0.45 && -vy > Math.abs(vx) * 1.3 && dy < -24) E.hold(st);
+    if (!opts.taught && st.pieces > 1) { opts.taught = true; keep(); $('tip').hidden = true; }
+    news();
   }
+  stage.addEventListener('pointerup', endSwipe);
+  stage.addEventListener('pointercancel', endSwipe);
+  $('hold').addEventListener('pointerdown', (e) => { e.preventDefault(); act('hold'); });
+  $('hold').addEventListener('click', (e) => { if (e.detail === 0) act('hold'); });
 
-  global.CascadeGame = CascadeGame;
+  const KEYMAP = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowDown: 'soft', KeyS: 'soft', Space: 'drop', ArrowUp: 'cw', KeyX: 'cw', KeyW: 'cw', KeyZ: 'ccw', ControlLeft: 'ccw', KeyC: 'hold', ShiftLeft: 'hold', KeyP: 'pause', Escape: 'pause' };
+  addEventListener('keydown', (e) => {
+    const a = KEYMAP[e.code];
+    if (!a || phase === 'home' || document.querySelector('dialog[open]')) return;
+    e.preventDefault();
+    if (e.repeat) return;
+    wake();
+    if (a === 'pause') pause(); else act(a);
+  });
+  addEventListener('keyup', (e) => { const a = KEYMAP[e.code]; if (a) release(a); });
 
-  // Announce ourselves either way: shells that loaded first can register
-  // directly, shells that load later can listen for the event.
-  if (global.ArcadeShell && typeof global.ArcadeShell.register === 'function') {
-    global.ArcadeShell.register(CascadeGame);
+  /* ----------------------------------------------------------
+     7. Sound, made on the spot so there are no files to cache
+     ---------------------------------------------------------- */
+
+  let audio = null, out = null, hiss = null;
+  function wake() {
+    if (!opts.sound && !opts.music) return;
+    if (!audio) {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      // Mix with whatever the player is listening to, and obey the mute switch.
+      try { if (navigator.audioSession) navigator.audioSession.type = 'ambient'; } catch { /* older iOS */ }
+      audio = new Ctx();
+      out = audio.createDynamicsCompressor(); out.connect(audio.destination);
+      hiss = audio.createBuffer(1, audio.sampleRate / 2, audio.sampleRate);
+      const d = hiss.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      music.set();
+    }
+    if (audio.state !== 'running') audio.resume().catch(() => {});
   }
-  global.dispatchEvent(new CustomEvent('arcade:game-available', { detail: CascadeGame }));
-
-  function registerServiceWorker(game) {
-    if (!('serviceWorker' in navigator) || location.protocol === 'file:') return;
-    navigator.serviceWorker.register('./sw.js').then(function (reg) {
-      reg.addEventListener('updatefound', function () {
-        var sw = reg.installing;
-        if (!sw) return;
-        sw.addEventListener('statechange', function () {
-          if (sw.state === 'installed' && navigator.serviceWorker.controller) {
-            game.toast('New version ready', 'Reload', function () {
-              sw.postMessage({ type: 'SKIP_WAITING' });
-              location.reload();
-            });
-          }
-        });
-      });
-    }).catch(function (err) {
-      console.warn('Service worker not registered:', err.message);
-    });
+  const ready = () => audio && audio.state === 'running';
+  function tone(f, len, vol, { to = f, type = 'sine', at = 0, bus = out, soft = 0.004 } = {}) {
+    const t = Math.max(audio.currentTime, at || audio.currentTime), o = audio.createOscillator(), g = audio.createGain();
+    o.type = type; o.frequency.setValueAtTime(f, t); if (to !== f) o.frequency.exponentialRampToValueAtTime(to, t + len);
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + soft); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    o.connect(g).connect(bus); o.start(t); o.stop(t + len + 0.02);
   }
-
-  // Auto-boot when running standalone. A shell sets window.ARCADE_MANUAL_BOOT
-  // = true before loading this file to take over mounting itself.
-  if (!global.ARCADE_MANUAL_BOOT && document.querySelector('[data-cascade-host]')) {
-    CascadeGame.boot().then(function (game) {
-      global.cascade = game;
-      registerServiceWorker(game);
-    });
+  function noise(f, q, len, vol, at = 0, bus = out) {
+    const t = Math.max(audio.currentTime, at || audio.currentTime), s = audio.createBufferSource(), b = audio.createBiquadFilter(), g = audio.createGain();
+    s.buffer = hiss; b.type = 'bandpass'; b.frequency.value = f; b.Q.value = q;
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    s.connect(b).connect(g).connect(bus); s.start(t, Math.random() * 0.2, len + 0.05);
   }
+  const note = (n) => 220 * 2 ** (n / 12);
+  const PENTA = [0, 3, 5, 7, 10, 12, 15, 17, 19, 22, 24, 27, 29];
+  const glass = (n, vol, at) => { tone(note(n), 0.7, vol, { at }); tone(note(n) * 2.76, 0.28, vol * 0.4, { at }); tone(note(n) * 5.4, 0.12, vol * 0.2, { at }); };
+  const fx = (f) => (...a) => { if (ready() && opts.sound) f(...a); };
+  const sound = {
+    tick: fx(() => tone(900, 0.05, 0.06)),
+    move: fx(() => tone(520, 0.03, 0.035, { type: 'triangle' })),
+    turn: fx(() => { tone(700, 0.05, 0.05, { to: 860, type: 'triangle' }); }),
+    hold: fx(() => { tone(note(7), 0.09, 0.07); tone(note(12), 0.12, 0.07, { at: audio.currentTime + 0.05 }); }),
+    lock: fx(() => { tone(190, 0.09, 0.14, { to: 110 }); noise(2600, 2, 0.04, 0.09); }),
+    drop: fx(() => { tone(120, 0.16, 0.32, { to: 52 }); noise(900, 0.8, 0.09, 0.2); }),
+    clear: fx((n, up) => { const b = Math.min(5, up); for (let i = 0; i <= n; i++) glass(12 + PENTA[Math.min(PENTA.length - 1, b + i)], 0.12, audio.currentTime + i * 0.055); noise(6500, 0.7, 0.35, 0.16, audio.currentTime + 0.08); noise(3600, 1.2, 0.2, 0.1, audio.currentTime + 0.16); if (n > 3) tone(110, 0.7, 0.3, { to: 55 }); }),
+    level: fx(() => [0, 7, 12, 19].forEach((n, i) => glass(12 + n, 0.09, audio.currentTime + 0.35 + i * 0.08))),
+    win: fx(() => [0, 3, 7, 12, 15, 19, 24].forEach((n, i) => glass(12 + n, 0.1, audio.currentTime + i * 0.09))),
+    over: fx(() => [12, 10, 7, 3, 0].forEach((n, i) => glass(n, 0.12, audio.currentTime + i * 0.17))),
+  };
 
-})(window);
+  // Slow chords over a plucked figure that never repeats quite the same way; it quickens with the level.
+  const CHORDS = [[-12, [0, 3, 7, 10, 14]], [-16, [-4, 0, 3, 7, 12]], [-9, [-2, 3, 7, 10, 15]], [-14, [-2, 2, 5, 10, 14]]];
+  const music = {
+    bus: null, next: 0, beat: 0,
+    set() {
+      if (!audio) return;
+      if (!this.bus) { this.bus = audio.createGain(); this.tone = audio.createBiquadFilter(); this.tone.type = 'lowpass'; this.bus.connect(this.tone).connect(out); this.bus.gain.value = 0; }
+      this.bus.gain.setTargetAtTime(opts.music ? 0.5 : 0, audio.currentTime, 0.2);
+    },
+    play() {
+      if (!ready() || !opts.music || !this.bus) return;
+      const step = 60 / Math.min(150, 84 + st.level * 3.2) / 4;
+      if (this.next < audio.currentTime) this.next = audio.currentTime + 0.05;
+      this.tone.frequency.setTargetAtTime(1500 + st.level * 150 - view.danger * 900, audio.currentTime, 0.4);
+      while (this.next < audio.currentTime + 0.18) {
+        const t = this.next, b = this.beat, [bass, chord] = CHORDS[Math.floor(b / 32) % 4], i = b % 16;
+        const bus = this.bus;
+        if (b % 32 === 0) for (const n of chord.slice(0, 4)) tone(note(n), step * 30, 0.035, { at: t, bus, type: 'triangle', soft: step * 6 });
+        if (i === 0 || i === 6 || i === 10) tone(note(bass), step * 5, 0.2, { at: t, bus, soft: 0.02 });
+        if ([0, 2, 3, 5, 6, 8, 10, 11, 13, 14].includes(i) && Math.random() < 0.82) tone(note(chord[(b * 3 + (Math.random() < 0.25 ? 1 : 0)) % 5] + 12), step * 3.2, 0.075, { at: t, bus, type: 'triangle' });
+        if (st.level > 4 && i % 4 === 2) noise(8000, 1, 0.035, 0.06, t, bus);
+        if (st.level > 7 && i % 8 === 0) tone(105, 0.12, 0.25, { at: t, bus, to: 45 });
+        this.next += step; this.beat++;
+      }
+    },
+  };
+  document.addEventListener('pointerup', wake);     // iOS only lets sound start from a finished tap
+  document.addEventListener('touchend', wake);
+
+  /* ----------------------------------------------------------
+     8. Living on a phone
+     ---------------------------------------------------------- */
+
+  ['gesturestart', 'contextmenu', 'dblclick'].forEach((type) => document.addEventListener(type, (e) => e.preventDefault(), { passive: false }));
+  document.addEventListener('touchmove', (e) => { if (!e.target.closest('dialog, #home')) e.preventDefault(); }, { passive: false });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { pause(); if (audio && audio.state === 'running') audio.suspend(); } else wake(); });
+  addEventListener('pagehide', () => { if (phase === 'play' || phase === 'count') save(); });
+  new ResizeObserver(() => { layout(); if (phase === 'pause') paint(0, performance.now()); }).observe(document.body);
+
+  // On its own home-screen icon the game caches itself. Inside the arcade, the
+  // arcade's worker already does.
+  if (!embedded && 'serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+
+  apply();
+  layout();
+  home();
+  requestAnimationFrame(frame);
+  window.__booted = true;
+})();

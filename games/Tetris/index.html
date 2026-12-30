@@ -2,105 +2,120 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>Cascade — block drop</title>
-<meta name="description" content="A fast, offline block-drop puzzle. Install it and play with no connection.">
-<meta name="theme-color" content="#080B12">
-<meta name="color-scheme" content="dark">
+<title>Cascade</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="description" content="Falling blocks of coloured glass in front of a waterfall. Four modes. Works offline.">
 
-<!-- iOS standalone -->
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Cascade">
+<meta name="format-detection" content="telephone=no">
+<meta name="theme-color" content="#04161C">
+<meta name="color-scheme" content="dark">
 
-<link rel="manifest" href="./manifest.json">
-<link rel="icon" href="./icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="./icon.png">
-<link rel="stylesheet" href="./style.css">
-<script>if (window.parent !== window) document.documentElement.dataset.arcade = '';</script>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="style.css">
 </head>
-
 <body>
-<!-- Mount point. The game engine attaches here; an arcade shell can pass a
-     different root element to BlockGame.create({ root }) instead. -->
-<div id="app" class="app" data-cascade-host>
+<canvas id="scene" aria-hidden="true"></canvas>
 
-  <header class="readout">
-    <div class="readout__score">
-      <span class="label">Score</span>
-      <output class="score" id="score" aria-live="polite">0</output>
-    </div>
-    <dl class="readout__meta">
-      <div><dt class="label">Level</dt><dd id="level">1</dd></div>
-      <div><dt class="label">Lines</dt><dd id="lines">0</dd></div>
-      <div><dt class="label">Best</dt><dd id="best">0</dd></div>
-    </dl>
+<div id="app">
+  <header id="hud">
+    <div id="read"><output id="main">0</output><small id="sub"></small></div>
   </header>
+  <button type="button" id="b-pause" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></svg></button>
 
-  <section class="tray" aria-label="Piece queues">
-    <div class="tray__group">
-      <span class="label">Hold</span>
-      <canvas class="mini" id="hold" aria-label="Held piece"></canvas>
+  <main id="stage" aria-label="Playfield"><div id="board"></div></main>
+
+  <aside id="side">
+    <button type="button" id="hold" aria-label="Hold piece"><small>Hold</small></button>
+    <div id="next" aria-label="Next pieces"><small>Next</small><i></i><i></i><i></i><i></i></div>
+    <dl id="facts"></dl>
+  </aside>
+
+  <nav id="pad" aria-label="Controls">
+    <div>
+      <button type="button" data-act="left" aria-label="Left"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <button type="button" data-act="right" aria-label="Right"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+      <button type="button" data-act="soft" aria-label="Down"><svg viewBox="0 0 24 24"><path d="M5 9l7 7 7-7"/></svg></button>
     </div>
-
-    <div class="tray__group tray__group--next">
-      <span class="label">Next</span>
-      <div class="tray__queue">
-        <canvas class="mini" data-next="0" aria-label="Next piece"></canvas>
-        <canvas class="mini" data-next="1" aria-label="Second piece"></canvas>
-        <canvas class="mini" data-next="2" aria-label="Third piece"></canvas>
-      </div>
+    <div>
+      <button type="button" data-act="drop" aria-label="Drop"><svg viewBox="0 0 24 24"><path d="M12 3v12M6 10l6 6 6-6M5 20.5h14"/></svg></button>
+      <button type="button" data-act="ccw" aria-label="Turn left"><svg viewBox="0 0 24 24"><path d="M5 5v5h5M5.6 10A7.5 7.5 0 1 1 4.7 14"/></svg></button>
+      <button type="button" data-act="cw" aria-label="Turn right"><svg viewBox="0 0 24 24"><path d="M19 5v5h-5M18.4 10A7.5 7.5 0 1 0 19.300 14"/></svg></button>
     </div>
-
-    <div class="tray__tools">
-      <button class="tool" id="sound" type="button" aria-pressed="true" aria-label="Sound on">
-        <span aria-hidden="true">♪</span>
-      </button>
-      <button class="tool" id="pause" type="button" aria-label="Pause">
-        <span aria-hidden="true">❙❙</span>
-      </button>
-    </div>
-  </section>
-
-  <main class="stage" id="stage">
-    <canvas id="board" width="10" height="20" aria-label="Playfield"></canvas>
-
-    <div class="veil" id="veil" role="dialog" aria-modal="true">
-      <p class="veil__eyebrow label" id="veil-eyebrow">Ready</p>
-      <h1 class="veil__title" id="veil-title">Cascade</h1>
-      <p class="veil__body" id="veil-body">Clear lines to climb levels. Everything runs offline.</p>
-      <button class="veil__action" id="veil-action" type="button">Play</button>
-      <p class="veil__hint" id="veil-hint">Keyboard: ← → move · ↑ rotate · space hard drop · C hold · P pause</p>
-    </div>
-  </main>
-
-  <!-- Touch pad. Every button is a plain <button> so it stays keyboard and
-       screen-reader reachable; pointer handling lives in game.js. -->
-  <nav class="pad" id="pad" aria-label="Game controls">
-    <button class="pad__btn" data-action="hold" type="button" aria-label="Hold piece">
-      <span class="pad__glyph" aria-hidden="true">⇄</span><span class="pad__tag">Hold</span>
-    </button>
-    <button class="pad__btn" data-action="hardDrop" type="button" aria-label="Hard drop">
-      <span class="pad__glyph" aria-hidden="true">⤓</span><span class="pad__tag">Drop</span>
-    </button>
-    <button class="pad__btn" data-action="rotateCW" type="button" aria-label="Rotate clockwise">
-      <span class="pad__glyph" aria-hidden="true">⟳</span><span class="pad__tag">Rotate</span>
-    </button>
-    <button class="pad__btn" data-action="left" type="button" aria-label="Move left">
-      <span class="pad__glyph" aria-hidden="true">◀</span>
-    </button>
-    <button class="pad__btn" data-action="softDrop" type="button" aria-label="Soft drop">
-      <span class="pad__glyph" aria-hidden="true">▼</span>
-    </button>
-    <button class="pad__btn" data-action="right" type="button" aria-label="Move right">
-      <span class="pad__glyph" aria-hidden="true">▶</span>
-    </button>
   </nav>
 
-  <div class="toast" id="toast" role="status" hidden></div>
+  <div id="call" role="status" aria-live="polite"><b></b><span></span></div>
+  <p id="tip" hidden>Drag to move, tap to turn.<br>Flick down to drop, up to hold.</p>
+  <div id="count" hidden></div>
 </div>
 
-<script src="./game.js" defer></script>
+<!-- First screen: the name itself is drawn in glass on the canvas -->
+<section id="home" hidden>
+  <h1>Cascade</h1>
+  <div id="home-in">
+    <button type="button" class="big" id="h-resume" hidden><span>Resume</span><small></small></button>
+    <div class="tile wide">
+      <button type="button" data-mode="marathon"><b>Marathon</b><small></small></button>
+      <div id="level" role="group" aria-label="Starting level"><button type="button" id="lv-less" aria-label="Lower starting level"><svg viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button><output></output><button type="button" id="lv-more" aria-label="Higher starting level"><svg viewBox="0 0 24 24"><path d="M6 12h12M12 6v12"/></svg></button></div>
+    </div>
+    <div class="tile"><button type="button" data-mode="sprint"><b>Sprint</b><small></small></button></div>
+    <div class="tile"><button type="button" data-mode="ultra"><b>Two minutes</b><small></small></button></div>
+    <div class="tile wide"><button type="button" data-mode="chain"><b>Avalanche</b><small></small></button></div>
+    <nav><button type="button" class="quiet" id="h-how">How to play</button><button type="button" class="quiet" id="h-opts">Options</button></nav>
+  </div>
+</section>
+
+<dialog id="d-pause" aria-labelledby="t-pause">
+  <header><h2 id="t-pause" tabindex="-1" autofocus>Paused</h2><button type="button" class="x" data-close aria-label="Close"></button></header>
+  <div id="in-game">
+    <button type="button" class="big" data-close><span>Keep playing</span></button>
+    <div class="pair"><button type="button" class="soft" id="p-again">Start again</button><button type="button" class="soft" id="p-home">Leave</button></div>
+  </div>
+  <label class="opt"><span>Buttons<small>Swipes on the board always work</small></span><input type="checkbox" data-opt="pad"></label>
+  <label class="opt"><span>Show where it will land</span><input type="checkbox" data-opt="ghost"></label>
+  <div class="opt"><span>Sideways speed</span><div class="seg" id="o-speed" role="radiogroup" aria-label="Sideways speed"><button type="button" role="radio" data-v="calm">Calm</button><button type="button" role="radio" data-v="normal">Normal</button><button type="button" role="radio" data-v="fast">Fast</button></div></div>
+  <label class="opt"><span>Music</span><input type="checkbox" data-opt="music"></label>
+  <label class="opt"><span>Sound effects</span><input type="checkbox" data-opt="sound"></label>
+</dialog>
+
+<dialog id="d-how" aria-labelledby="t-how">
+  <header><h2 id="t-how" tabindex="-1" autofocus>How to play</h2><button type="button" class="x" data-close aria-label="Close"></button></header>
+  <p class="note">Fill a row from side to side and it shatters. Let the stack reach the top and the game ends.</p>
+  <dl class="moves">
+    <div><dt>Drag sideways</dt><dd>Move</dd></div>
+    <div><dt>Tap</dt><dd>Turn</dd></div>
+    <div><dt>Drag down</dt><dd>Lower gently</dd></div>
+    <div><dt>Flick down</dt><dd>Drop at once</dd></div>
+    <div><dt>Flick up, or tap Hold</dt><dd>Swap with the held piece</dd></div>
+  </dl>
+  <p class="note">Four rows at once, or a T turned into a tight gap, score the most. Do it twice running for half as much again. In Avalanche, matching colours fuse, and anything left loose falls and can set off another clear.</p>
+</dialog>
+
+<dialog id="d-over" aria-labelledby="t-over">
+  <header><h2 id="t-over" tabindex="-1" autofocus></h2><button type="button" class="x" data-close aria-label="Close"></button></header>
+  <p id="o-score"></p>
+  <p class="note" id="o-note"></p>
+  <dl class="figures" id="o-list"></dl>
+  <button type="button" class="big" id="o-again"><span>Play again</span></button>
+  <button type="button" class="quiet" data-close>Leave</button>
+</dialog>
+
+<!-- Shown only if the scripts fail, so a missing file never looks like a blank page -->
+<div id="boot" hidden>
+  <h2>Cascade didn’t start</h2>
+  <p>A file is missing. This folder needs <code>engine.js</code>, <code>graphics.js</code>, <code>game.js</code> and <code>style.css</code> next to <code>index.html</code>.</p>
+</div>
+<script>
+  if (window.parent !== window) document.documentElement.dataset.arcade = '';
+  setTimeout(function () { if (!window.__booted) document.getElementById('boot').hidden = false; }, 3000);
+</script>
+<script src="engine.js"></script>
+<script src="graphics.js"></script>
+<script src="game.js"></script>
 </body>
 </html>
