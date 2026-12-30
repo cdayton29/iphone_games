@@ -7,8 +7,10 @@
       "icon": "games/solitaire/icon.png",
       "path": "games/solitaire/",
       "accent": "#E8C86A",
-      "assets": ["games/solitaire/styles.css", "games/solitaire/engine.js", "games/solitaire/worker.js"],
-      "glyph": "♠"
+      "glyph": "♠",
+      "screen": "art/solitaire.webp",
+      "cabinet": { "topper": "cards", "body": "#0E4A36", "trim": "#E8C86A", "second": "#F3E9CF", "sign": ["#17694A", "#0A3324"], "ink": "#FFF3D0", "edge": "#C79A34", "font": "Superclarendon, Rockwell, Georgia, serif", "weight": 700 },
+      "assets": ["games/solitaire/styles.css", "games/solitaire/engine.js", "games/solitaire/worker.js"]
     },
     {
       "id": "sudoku",
@@ -17,8 +19,10 @@
       "icon": "games/sudoku/icon.png",
       "path": "games/sudoku/",
       "accent": "#5FD6A9",
-      "assets": ["games/sudoku/styles.css", "games/sudoku/engine.js"],
-      "glyph": "◫"
+      "glyph": "◫",
+      "screen": "art/sudoku.webp",
+      "cabinet": { "topper": "grid", "body": "#E6E0CF", "trim": "#1F8F6B", "second": "#17352D", "sign": ["#F4F0E2", "#BFE3D1"], "ink": "#12382C", "edge": "#5FD6A9", "font": "\"Avenir Next\", \"Gill Sans\", \"Trebuchet MS\", sans-serif", "weight": 800 },
+      "assets": ["games/sudoku/styles.css", "games/sudoku/engine.js"]
     },
     {
       "id": "2048",
@@ -28,6 +32,8 @@
       "path": "games/2048/",
       "accent": "#C22E86",
       "glyph": "2",
+      "screen": "art/2048.webp",
+      "cabinet": { "topper": "blocks", "body": "#23182F", "trim": "#F0A02C", "second": "#F0A02C", "sign": ["#D93A5E", "#7A1748"], "ink": "#FFF6E8", "edge": "#F0A02C", "font": "Futura, \"Avenir Next\", \"Trebuchet MS\", sans-serif", "weight": 800 },
       "assets": ["games/2048/styles.css"]
     },
     {
@@ -38,6 +44,8 @@
       "path": "games/8ball/",
       "accent": "#C9A227",
       "glyph": "8",
+      "screen": "art/8ball.webp",
+      "cabinet": { "topper": "eight", "body": "#4A1420", "trim": "#D9A93A", "second": "#EFE0BC", "sign": ["#1A7A55", "#0B3A2A"], "ink": "#FFF0CC", "edge": "#C9A227", "font": "Didot, \"Bodoni 72\", \"Bodoni MT\", Georgia, serif", "weight": 700, "style": "italic" },
       "assets": ["games/8ball/styles.css", "games/8ball/engine.js", "games/8ball/graphics.js", "games/8ball/worker.js"]
     },
     {
@@ -48,6 +56,8 @@
       "path": "games/chess/",
       "accent": "#E8E1D0",
       "glyph": "♞",
+      "screen": "art/chess.webp",
+      "cabinet": { "topper": "king", "body": "#5A3A22", "trim": "#E9DCC0", "second": "#1B1512", "sign": ["#F1E6CC", "#CDB488"], "ink": "#2A1A10", "edge": "#8A5A30", "font": "Copperplate, \"Copperplate Gothic Bold\", Palatino, Georgia, serif", "weight": 700 },
       "assets": ["games/chess/styles.css", "games/chess/engine.js", "games/chess/openings.js", "games/chess/puzzles.js", "games/chess/graphics.js", "games/chess/worker.js"]
     },
     {
@@ -58,6 +68,8 @@
       "path": "games/Tetris/",
       "accent": "#22D3EE",
       "glyph": "▦",
+      "screen": "art/cascade.webp",
+      "cabinet": { "topper": "tetro", "body": "#141B3C", "trim": "#22D3EE", "second": "#9B4DFF", "sign": ["#1A2A78", "#0A1030"], "ink": "#D8FAFF", "edge": "#22D3EE", "font": "\"Avenir Next Condensed\", \"Arial Narrow\", \"Trebuchet MS\", sans-serif", "weight": 800, "style": "italic" },
       "assets": ["games/Tetris/style.css", "games/Tetris/engine.js", "games/Tetris/graphics.js", "games/Tetris/game.js"]
     },
     {
@@ -68,6 +80,8 @@
       "path": "games/crumple/",
       "accent": "#E2552C",
       "glyph": "●",
+      "screen": "art/crumple.webp",
+      "cabinet": { "topper": "bin", "body": "#F0C24A", "trim": "#E2552C", "second": "#2B4A6B", "sign": ["#FBF6E6", "#F3D9A0"], "ink": "#D43D18", "edge": "#2B4A6B", "font": "\"Marker Felt\", \"Chalkboard SE\", \"Comic Sans MS\", sans-serif", "weight": 700 },
       "assets": ["games/crumple/styles.css", "games/crumple/rooms.js", "games/crumple/light.js", "games/crumple/graphics.js", "games/crumple/engine.js", "games/crumple/tricks.js", "games/crumple/light/office.webp", "games/crumple/light/classroom.webp", "games/crumple/light/rooftop.webp", "games/crumple/light/train.webp"]
     },
     {
@@ -78,10 +92,10 @@
       "path": "games/pinball/",
       "accent": "#FFAA28",
       "glyph": "◉",
+      "screen": "art/pinball.webp",
+      "cabinet": { "topper": "bumper", "body": "#1C2350", "trim": "#FF5A36", "second": "#FFC93A", "sign": ["#3A1C7A", "#120A3A"], "ink": "#FFD95A", "edge": "#FF5A36", "font": "Futura, \"Avenir Next\", Impact, sans-serif", "weight": 800, "style": "italic" },
       "assets": ["games/pinball/icons/icon-192.png"],
-      "bulk": [
-        "games/pinball/SpaceCadetPinball.js"
-      ]
+      "bulk": ["games/pinball/SpaceCadetPinball.js"]
     }
   ]
 }

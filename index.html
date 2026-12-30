@@ -13,8 +13,8 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Arcade">
 <meta name="format-detection" content="telephone=no">
-<meta name="theme-color" content="#10131F" media="(prefers-color-scheme: dark)">
-<meta name="theme-color" content="#E9ECF3" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0B0F1C" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#E9DFC9" media="(prefers-color-scheme: light)">
 
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
@@ -23,27 +23,44 @@
 </head>
 <body>
 
-<!-- ─────────────  LAUNCHER  ───────────── -->
-<main id="hub" data-scroll>
-  <header class="masthead">
-    <div class="plate">
-      <span class="led" id="led" aria-hidden="true"></span>
-      <h1>Arcade</h1>
-    </div>
-    <button id="theme-btn" class="chip" type="button" aria-label="Switch appearance">
-      <span id="theme-label">Dark</span>
+<!-- ─────────────  THE HALL  ───────────── -->
+<main id="hub">
+  <canvas id="hall" aria-hidden="true"></canvas>
+
+  <header id="bar">
+    <h1>Arcade</h1>
+    <button id="list-btn" class="round" type="button" aria-label="All games">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.8"/><rect x="13" y="4" width="7" height="7" rx="1.8"/><rect x="4" y="13" width="7" height="7" rx="1.8"/><rect x="13" y="13" width="7" height="7" rx="1.8"/></svg>
+    </button>
+    <button id="opts-btn" class="round" type="button" aria-label="Options">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h9M19 8h1M4 16h1M11 16h9"/><circle cx="16" cy="8" r="2.6"/><circle cx="8" cy="16" r="2.6"/></svg>
     </button>
   </header>
 
-  <p class="readout" id="readout">Reading cartridges…</p>
+  <section id="now" aria-label="Chosen game">
+    <div class="who" aria-live="polite">
+      <h2 id="title"></h2>
+      <p id="sub"></p>
+      <p id="score"></p>
+    </div>
+    <button id="play" type="button">Play</button>
+    <nav id="strip" data-scroll="x" aria-label="Games"></nav>
+  </section>
 
-  <section id="grid" class="grid" aria-label="Games"></section>
-
-  <footer class="colophon">
-    <span id="cache-tag">cache —</span>
-    <span>Add a folder under <code>/games</code>, list it in <code>games.json</code>, bump the cache.</span>
-  </footer>
+  <!-- Every game at once. Also what you get where 3D isn't available. -->
+  <section id="list" hidden aria-label="All games">
+    <header><h2>All games</h2><button id="list-close" class="round" type="button" aria-label="Back to the hall"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+    <div id="cards" data-scroll></div>
+  </section>
 </main>
+
+<dialog id="opts" aria-labelledby="opts-h">
+  <header><h2 id="opts-h">Options</h2><button class="round" type="button" data-close aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+  <div class="row"><span id="l-theme">Appearance</span><div class="pick" role="radiogroup" aria-labelledby="l-theme" data-key="theme"><button type="button" role="radio" data-v="auto">Auto</button><button type="button" role="radio" data-v="light">Day</button><button type="button" role="radio" data-v="dark">Night</button></div></div>
+  <div class="row" id="r-start"><span id="l-start">Open on</span><div class="pick" role="radiogroup" aria-labelledby="l-start" data-key="start"><button type="button" role="radio" data-v="hall">Hall</button><button type="button" role="radio" data-v="list">List</button></div></div>
+  <div class="row"><span id="l-sound">Sound</span><div class="pick" role="radiogroup" aria-labelledby="l-sound" data-key="sound"><button type="button" role="radio" data-v="on">On</button><button type="button" role="radio" data-v="off">Off</button></div></div>
+  <p id="cache-tag"></p>
+</dialog>
 
 <!-- ─────────────  GAME STAGE  ───────────── -->
 <div id="stage" class="stage" hidden></div>

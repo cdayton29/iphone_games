@@ -1,14 +1,14 @@
 {
   "name": "Arcade",
   "short_name": "Arcade",
-  "description": "A shelf of small games that work with no signal.",
+  "description": "A 3D arcade of games that work with no signal.",
   "start_url": "./",
   "scope": "./",
   "id": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#10131F",
-  "theme_color": "#10131F",
+  "background_color": "#0B0F1C",
+  "theme_color": "#0B0F1C",
   "icons": [
     {
       "src": "icons/icon-192.png",

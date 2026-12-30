@@ -10,7 +10,7 @@
    games.json. Bump BULK_NAME only when one of those files itself changes.
    =========================================================== */
 
-const CACHE_NAME = 'arcade-v24';
+const CACHE_NAME = 'arcade-v25';
 const BULK_NAME  = 'arcade-bulk-v1';
 
 /** Resolve relative to the worker, so project subpaths (GitHub Pages) work. */
@@ -22,6 +22,10 @@ const CORE = [
   './index.html',
   './styles.css',
   './hub.js',
+  './hall.js',
+  './models.js',
+  './light.js',
+  './saves.js',
   './games.json',
   './manifest.json',
   './icons/icon-180.png',
@@ -51,6 +55,7 @@ async function gameAssets() {
     out.push(url(base + (game.entry || 'index.html')));
     out.push(url(base + 'script.js'));          // folder convention
     if (game.icon) out.push(url(game.icon));
+    if (game.screen) out.push(url(game.screen));
 
     // Anything else the game needs: extra scripts, sprites, sounds.
     for (const extra of game.assets || []) {

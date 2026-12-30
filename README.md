@@ -1,13 +1,18 @@
 # Arcade
 
-An offline-first PWA shelf for small games, built for an iPhone home screen. Pure HTML, CSS and vanilla JS — no build step, no dependencies, no network needed once it's installed.
+An offline-first PWA arcade for an iPhone home screen. Swipe along a 3D row of cabinets, one for each game, and tap one to play. Pure HTML, CSS and vanilla JS — no build step, no dependencies, no network needed once it's installed.
 
 ## Files
 
 ```
 index.html          hub shell + iOS standalone meta tags
-styles.css          hub styling (dark / light)
-hub.js              reads games.json, paints the shelf, runs the stage
+styles.css          hub styling (day / night)
+hub.js              reads games.json, walks you along the hall, runs the stage
+hall.js             draws the hall, in WebGL
+models.js           builds the cabinet, the toppers and the room
+light.js            how light falls on them, traced ahead of time from models.js
+saves.js            reads each game's own save, for "Game in progress" and best scores
+art/                three pictures of each game, for its cabinet's screen
 games.json          the registry — the only file you edit to add a game
 manifest.json       PWA manifest
 sw.js               service worker; caches the hub AND every game in games.json
@@ -70,14 +75,31 @@ Only `id`, `title` and `path` are required. The rest:
 
 | key | what it does |
 | --- | --- |
-| `icon` | image for the card. If the file is missing, the card falls back to `glyph` |
-| `glyph` | a character shown in the icon well, tinted with `accent`. Defaults to the first letter of `title` |
+| `icon` | image for the strip and the list. If the file is missing, `glyph` stands in |
+| `screen` | what plays on the cabinet's screen: one 3:4 picture, or several side by side in one file, which it cycles through (`art/` has examples, 384 × 512 each). Defaults to `icon` |
+| `cabinet` | how the machine looks, see below. Defaults to navy with trim in `accent` and a star on top |
+| `glyph` | a character shown when there is no icon, tinted with `accent`. Defaults to the first letter of `title` |
 | `subtitle` | one line under the title |
-| `accent` | colour of the card's spine |
+| `accent` | the main colour of its cabinet |
 | `entry` | if your entry file isn't `index.html` |
 | `assets` | extra files to cache: `["games/minesweeper/sprites.png"]` |
 
 The registry can also be a bare `[ … ]` array instead of `{ "games": [ … ] }`; both are accepted.
+
+A `cabinet` can set any of these; leave out what you don't need:
+
+```json
+"cabinet": {
+  "topper": "star",
+  "body": "#1B2138", "trim": "#7C9CFF", "second": "#F2E8D0",
+  "sign": ["#2A3154", "#12162A"], "ink": "#FFF3D8", "edge": "#7C9CFF",
+  "font": "Futura, sans-serif", "weight": 800, "style": "italic"
+}
+```
+
+`body`, `trim` and `second` paint the machine. `sign` is the lit sign's top and bottom colour, with the title in `ink`, outlined in `edge`. `topper` is what stands on it: `cards`, `grid`, `blocks`, `eight`, `king`, `tetro`, `bin`, `bumper` or `star`. New toppers go in `TOPPERS` in `models.js`.
+
+If the game saves a score, a line in `saves.js` will show it in the hall. That's optional.
 
 **3. Bump the cache** in `sw.js`:
 
@@ -87,7 +109,7 @@ const CACHE_NAME = 'arcade-v5';   // was arcade-v4
 
 This is the step that makes iOS fetch the new files. Skip it and the phone will happily serve the old bundle forever. On the next launch the hub shows a "New version downloaded" pill; tapping Reload swaps it in — never mid-game.
 
-`hub.js` never has to change. The hub reads `games.json` at launch and the service worker re-reads it at install, so those three steps are the whole process.
+`hub.js` and `hall.js` never have to change. The hub reads `games.json` at launch and the service worker re-reads it at install, so those three steps are the whole process.
 
 ### What a game gets for free
 
