@@ -43,12 +43,12 @@
     {
       "id": "chess",
       "title": "Chess",
-      "subtitle": "Full rules, a friend or the computer",
+      "subtitle": "Eight levels, a coach and puzzles",
       "icon": "games/chess/icon.png",
       "path": "games/chess/",
       "accent": "#E8E1D0",
       "glyph": "♞",
-      "assets": []
+      "assets": ["games/chess/styles.css", "games/chess/engine.js", "games/chess/openings.js", "games/chess/puzzles.js", "games/chess/graphics.js", "games/chess/worker.js"]
     },
     {
       "id": "cascade",

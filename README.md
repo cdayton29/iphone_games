@@ -17,6 +17,7 @@ games/
   sudoku/     index.html  script.js  engine.js  styles.css  sw.js  icons/
   8ball/      index.html  script.js  engine.js  graphics.js  worker.js  styles.css  sw.js  icons/
   Tetris/     index.html  game.js  engine.js  graphics.js  style.css  sw.js          (Cascade)
+  chess/      index.html  script.js  engine.js  openings.js  puzzles.js  graphics.js  worker.js  styles.css  sw.js  icons/
 ```
 
 ## Deploying
@@ -138,3 +139,14 @@ It also installs by itself: open `.../games/solitaire/` in Safari → Share → 
 | `engine.js` | the rules, scoring and timing, with no DOM |
 | `graphics.js` | the waterfall, glass and splinters, in WebGL |
 | `game.js` | touch, sound, saving and sheets |
+
+**Chess** (`games/chess/`) — a 3D set on a table, or the same men seen flat from above, in walnut, marble, club or brass. Play the computer at eight levels, a friend across the phone, or 144 mate puzzles. Tap or drag to move. There are hints, take-backs, clocks and opening names, and after a game you can go over it: every move is judged, with a graph of how it swung and what would have been better. A game is saved after every move. It installs by itself from `.../games/chess/`.
+
+| file | what it does |
+| --- | --- |
+| `engine.js` | the rules and the computer player, with no DOM |
+| `openings.js` | opening names and the moves it knows by heart |
+| `puzzles.js` | the mate puzzles |
+| `graphics.js` | turns the pieces, builds the board and lights them, in WebGL |
+| `worker.js` | lets the computer think in the background |
+| `script.js` | touch, turns, clocks, the coach, sound and sheets |
