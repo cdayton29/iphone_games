@@ -33,12 +33,12 @@
     {
       "id": "8ball",
       "title": "Break",
-      "subtitle": "Eight-ball, solo or pass-and-play",
+      "subtitle": "Eight-ball pool with real spin",
       "icon": "games/8ball/icon.png",
       "path": "games/8ball/",
       "accent": "#C9A227",
       "glyph": "8",
-      "assets": []
+      "assets": ["games/8ball/styles.css", "games/8ball/engine.js", "games/8ball/graphics.js", "games/8ball/worker.js"]
     },
     {
       "id": "chess",

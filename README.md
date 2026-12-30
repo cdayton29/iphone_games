@@ -15,6 +15,7 @@ icons/              app icons (180 / 192 / 512 / maskable / favicon)
 games/
   solitaire/  index.html  script.js  engine.js  worker.js  styles.css  sw.js  icons/
   sudoku/     index.html  script.js  engine.js  styles.css  sw.js  icons/
+  8ball/      index.html  script.js  engine.js  graphics.js  worker.js  styles.css  sw.js  icons/
 ```
 
 ## Deploying
@@ -106,7 +107,7 @@ The stage tells you which file it went looking for and why. Common causes:
 
 Paths in `games.json` resolve against `hub.js`'s own folder, not the page URL, so both `/arcade` and `/arcade/` work, as do project subpaths.
 
-## The two sample games
+## The bigger games
 
 **Solitaire** — Klondike, draw one or three. Every deal is solved before it's dealt, so it can always be won. Tap a card to send it to its best spot, or drag it. Undo is unlimited, Hint follows a line that actually wins (and says so when none is left), and Finish plays out a solved table. There's a daily deal, stats for each mode, four tables, four-colour suits and a left/right stock.
 
@@ -119,3 +120,12 @@ It also installs by itself: open `.../games/solitaire/` in Safari → Share → 
 | `script.js` | the table, touch, sound, stats and sheets |
 
 **Sudoku** — puzzles are made on the device and graded by the hardest technique they need, not by clue count, so a level means what it says and nothing ever needs a guess. Hint gives a nudge first, then shows the reasoning on the board, then offers to make the move. Notes can be filled in for you and tidy themselves; drag across cells to note several at once, or lock a number and tap it in. Progress, undo and stats are saved, and there's a daily puzzle. `engine.js` holds the generator and the teacher; `script.js` is the board. Like Solitaire, it installs by itself, from `.../games/sudoku/`.
+
+**Break** (`games/8ball/`) — eight-ball pool against the computer at three levels, against a friend, or alone, clearing the table in the fewest shots. Tap a ball to aim at it, drag to swing the cue, use the ruler for fine aim, set the power, then press Strike. Follow, draw and side spin all work. The eight has to be called. A rack is saved after every shot, even one still rolling. It installs by itself from `.../games/8ball/`.
+
+| file | what it does |
+| --- | --- |
+| `engine.js` | physics, rules and the computer player, with no DOM |
+| `graphics.js` | paints the table and cue, and lights the balls with WebGL |
+| `worker.js` | lets the computer think in the background |
+| `script.js` | touch, turns, sound, stats and sheets |
