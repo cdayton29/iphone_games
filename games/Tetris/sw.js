@@ -11,10 +11,10 @@
  *              picked up on the next visit without ever blocking gameplay.
  *
  * Bump CACHE_VERSION on every deploy — the activate handler deletes anything
- * that does not match it.
+ * of its own that does not match it, and leaves other games' caches alone.
  * ========================================================================== */
 
-const CACHE_VERSION = 'cascade-v1.0.0';
+const CACHE_VERSION = 'cascade-v1.0.1';
 const OFFLINE_URL = './index.html';
 
 const PRECACHE = [
@@ -26,7 +26,7 @@ const PRECACHE = [
   './game.config.json',
   './icon.svg',
   './icon-192.png',
-  './apple-touch-icon.png',
+  './icon.png',
   './icon-512.png',
   './icon-maskable-512.png'
 ];
@@ -55,7 +55,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
     await Promise.all(
-      keys.filter((k) => k !== CACHE_VERSION).map((k) => caches.delete(k))
+      keys.filter((k) => k.startsWith('cascade-') && k !== CACHE_VERSION).map((k) => caches.delete(k))
     );
     if (self.registration.navigationPreload) {
       await self.registration.navigationPreload.disable();

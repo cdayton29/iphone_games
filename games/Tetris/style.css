@@ -344,3 +344,8 @@ html, body {
   .pad__btn { height: 46px; }
   .pad__tag { display: none; }
 }
+
+/* Inside the arcade, the hub's Menu button floats over the top-left corner. */
+[data-arcade] .readout { padding-left: 98px; }
+[data-arcade] .score { font-size: 22px; }
+[data-arcade] .readout__meta { gap: 12px; }
