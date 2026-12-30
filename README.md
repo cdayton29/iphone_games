@@ -13,8 +13,8 @@ manifest.json       PWA manifest
 sw.js               service worker; caches the hub AND every game in games.json
 icons/              app icons (180 / 192 / 512 / maskable / favicon)
 games/
-  solitaire/  index.html  script.js  icon.png
-  sudoku/     index.html  script.js  icon.png
+  solitaire/  index.html  script.js  engine.js  worker.js  styles.css  sw.js  icons/
+  sudoku/     index.html  script.js  engine.js  styles.css  sw.js  icons/
 ```
 
 ## Deploying
@@ -108,6 +108,14 @@ Paths in `games.json` resolve against `hub.js`'s own folder, not the page URL, s
 
 ## The two sample games
 
-**Solitaire** — Klondike, draw one. Tap a card to pick it up, tap a pile to drop it. Double-tap sends a card to the foundations, Collect pulls up everything that's safe to send, and Undo goes back 200 moves. Long columns fan tighter so they always fit the screen.
+**Solitaire** — Klondike, draw one or three. Every deal is solved before it's dealt, so it can always be won. Tap a card to send it to its best spot, or drag it. Undo is unlimited, Hint follows a line that actually wins (and says so when none is left), and Finish plays out a solved table. There's a daily deal, stats for each mode, four tables, four-colour suits and a left/right stock.
 
-**Sudoku** — puzzles are generated on the device, with a uniqueness check on every dig, so each one has exactly one solution. Four levels, pencil marks that clear themselves as you place digits, hints, and a Check that flags wrong entries for a couple of seconds.
+It also installs by itself: open `.../games/solitaire/` in Safari → Share → Add to Home Screen. On its own it uses its own `sw.js`, which refreshes in the background and needs no version bump; inside the arcade, the arcade's worker caches it.
+
+| file | what it does |
+| --- | --- |
+| `engine.js` | the rules and the solver, with no DOM |
+| `worker.js` | runs the solver in the background |
+| `script.js` | the table, touch, sound, stats and sheets |
+
+**Sudoku** — puzzles are made on the device and graded by the hardest technique they need, not by clue count, so a level means what it says and nothing ever needs a guess. Hint gives a nudge first, then shows the reasoning on the board, then offers to make the move. Notes can be filled in for you and tidy themselves; drag across cells to note several at once, or lock a number and tap it in. Progress, undo and stats are saved, and there's a daily puzzle. `engine.js` holds the generator and the teacher; `script.js` is the board. Like Solitaire, it installs by itself, from `.../games/sudoku/`.

@@ -3,21 +3,21 @@
     {
       "id": "solitaire",
       "title": "Solitaire",
-      "subtitle": "Klondike, draw one or three",
+      "subtitle": "Klondike, every deal winnable",
       "icon": "games/solitaire/icon.png",
       "path": "games/solitaire/",
       "accent": "#E8C86A",
-      "assets": [],
+      "assets": ["games/solitaire/styles.css", "games/solitaire/engine.js", "games/solitaire/worker.js"],
       "glyph": "♠"
     },
     {
       "id": "sudoku",
       "title": "Sudoku",
-      "subtitle": "Four difficulties, one solution each",
+      "subtitle": "Four levels, never a guess",
       "icon": "games/sudoku/icon.png",
       "path": "games/sudoku/",
       "accent": "#5FD6A9",
-      "assets": [],
+      "assets": ["games/sudoku/styles.css", "games/sudoku/engine.js"],
       "glyph": "◫"
     },
     {
@@ -28,7 +28,7 @@
       "path": "games/2048/",
       "accent": "#C22E86",
       "glyph": "2",
-      "assets": []
+      "assets": ["games/2048/styles.css"]
     },
     {
       "id": "8ball",
@@ -54,11 +54,11 @@
       "id": "cascade",
       "title": "Cascade",
       "subtitle": "Block drop, hold and ghost piece",
-      "icon": "games/cascade/icon.png",
-      "path": "games/cascade/",
+      "icon": "games/Tetris/icon.png",
+      "path": "games/Tetris/",
       "accent": "#22D3EE",
       "glyph": "▦",
-      "assets": []
+      "assets": ["games/Tetris/style.css", "games/Tetris/game.js", "games/Tetris/game.config.json"]
     },
     {
       "id": "pinball",
@@ -68,7 +68,7 @@
       "path": "games/pinball/",
       "accent": "#FFAA28",
       "glyph": "◉",
-      "assets": [],
+      "assets": ["games/pinball/icons/icon-192.png"],
       "bulk": [
         "games/pinball/SpaceCadetPinball.js"
       ]

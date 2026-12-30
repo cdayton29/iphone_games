@@ -10,7 +10,7 @@
    games.json. Bump BULK_NAME only when one of those files itself changes.
    =========================================================== */
 
-const CACHE_NAME = 'arcade-v19';
+const CACHE_NAME = 'arcade-v20';
 const BULK_NAME  = 'arcade-bulk-v1';
 
 /** Resolve relative to the worker, so project subpaths (GitHub Pages) work. */
@@ -117,14 +117,14 @@ self.addEventListener('install', (event) => {
 });
 
 /* ----------------------------------------------------------
-   Activate — drop older versions
+   Activate — drop older versions of the arcade's own caches
    ---------------------------------------------------------- */
 
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     const names = await caches.keys();
     const keep = new Set([CACHE_NAME, BULK_NAME]);
-    await Promise.all(names.filter((n) => !keep.has(n)).map((n) => caches.delete(n)));
+    await Promise.all(names.filter((n) => n.startsWith('arcade-') && !keep.has(n)).map((n) => caches.delete(n)));
     await self.clients.claim();
   })());
 });
