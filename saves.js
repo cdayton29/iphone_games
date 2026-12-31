@@ -19,6 +19,7 @@ const GAMES = {
   '8ball'() { const g = read('break8.save'), s = read('break8.stats') || {}; return [g && g.v === 2 && g.winner === null, some(total(['easy', 'medium', 'hard'].map((l) => s[l]?.[0])), 'win')]; },
   chess() { const g = read('chess.game'), s = read('chess.stats') || {}; return [g?.moves?.length > 0, some(total([s.before?.[0], ...Object.values(s.ai || {}).map((r) => r?.[0])]), 'win')]; },
   cascade() { const g = read('cascade.save'), b = read('cascade.bests') || {}; const top = Math.max(b.marathon || 0, Number(read('cascade.best.v1')) || 0); return [!!g && !g.over, top && `Best ${num(top)}`]; },
+  pinball() { const s = read('pinball.scores') || []; return [false, s[0]?.score > 0 && `Best ${num(s[0].score)}`]; },
   crumple() { const s = read('crumple.stats') || {}, b = most(s.best); return [false, b && `Best streak ${num(b)}`]; },
 };
 

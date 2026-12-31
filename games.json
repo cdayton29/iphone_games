@@ -94,7 +94,7 @@
       "glyph": "◉",
       "screen": "art/pinball.webp",
       "cabinet": { "topper": "bumper", "body": "#1C2350", "trim": "#FF5A36", "second": "#FFC93A", "sign": ["#3A1C7A", "#120A3A"], "ink": "#FFD95A", "edge": "#FF5A36", "font": "Futura, \"Avenir Next\", Impact, sans-serif", "weight": 800, "style": "italic" },
-      "assets": ["games/pinball/icons/icon-192.png"],
+      "assets": ["games/pinball/styles.css", "games/pinball/engine.js", "games/pinball/screen.js", "games/pinball/icons/icon-192.png"],
       "bulk": ["games/pinball/SpaceCadetPinball.js"]
     }
   ]

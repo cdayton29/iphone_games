@@ -337,6 +337,10 @@ async function initServiceWorker() {
     if (reg.waiting) offerUpdate(reg.waiting);
     reg.addEventListener('updatefound', () => { const sw = reg.installing; sw?.addEventListener('statechange', () => { if (sw.state === 'installed') offerUpdate(reg.waiting || sw); }); });
 
+    // Pinball once had a worker of its own, with a second copy of everything.
+    for (const r of await navigator.serviceWorker.getRegistrations()) if (r.scope.endsWith('/games/pinball/')) r.unregister();
+    for (const k of await caches.keys()) if (k.startsWith('pinball-')) caches.delete(k);
+
     let reloading = false;
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       // First install just takes control quietly; only an update reloads.
