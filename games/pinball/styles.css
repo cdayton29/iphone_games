@@ -1,0 +1,175 @@
+/* ===========================================================
+   PINBALL — everything around the table.
+   The look is borrowed from the original score panel: grey
+   bevelled metal, black glass and lavender dot-matrix text.
+   =========================================================== */
+
+:root {
+  --lcd: #A6A3FF;               /* the score digits */
+  --glass: #000;
+  --metal: #75736E;
+  --lit: #BDBAB3;               /* bevel, catching the light */
+  --shade: #403F3B;             /* bevel, in shadow */
+  --purple: #7C55B8;            /* the ramp */
+  --yellow: #F6F23E;            /* a lit lamp */
+  --body: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", sans-serif;
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+html, body {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: #000;
+  color: #E9E8FF;
+  font: 16px/1.4 var(--body);
+  -webkit-text-size-adjust: 100%;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: none;
+}
+
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; touch-action: manipulation; }
+h2, h3, p, ol { margin: 0; padding: 0; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 3px solid var(--yellow); outline-offset: 2px; }
+svg { fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+
+#canvas { position: fixed; left: 0; top: 0; visibility: hidden; pointer-events: none; }
+#view { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+#safe { position: fixed; visibility: hidden; pointer-events: none; padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); }
+#say { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* ---------- playing ---------- */
+
+#play, #title { position: absolute; inset: 0; }
+body:not([data-at="play"]) #play, body:not([data-at="title"]) #title { display: none; }
+
+.half { position: absolute; top: 0; bottom: 0; width: 50%; touch-action: none; }
+#half-l { left: 0; }
+#half-r { right: 0; }
+
+.pad, .key, #plunger {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  background: #0A0A0C;
+  border: 3px solid;
+  border-color: var(--lit) var(--shade) var(--shade) var(--lit);
+  color: var(--lcd);
+  touch-action: none;
+}
+.pad.on, .key.on, .key:active { border-color: var(--shade) var(--lit) var(--lit) var(--shade); background: #1B1930; color: #fff; }
+.pad svg { width: 60%; max-width: 74px; stroke-width: 9; }
+.key svg { width: 26px; height: 26px; }
+#nudge { position: absolute; display: flex; justify-content: space-between; pointer-events: none; }
+#nudge .key { position: static; width: 44px; height: 44px; pointer-events: auto; }
+#b-pause { width: 44px; height: 44px; }
+
+#plunger { overflow: hidden; color: var(--yellow); }
+#plunger span { position: absolute; left: 0; right: 0; bottom: 6px; text-align: center; font-size: 15px; font-weight: 600; }
+#rod {
+  position: absolute; left: 50%; top: 0; width: 26px; height: 58%; margin-left: -13px;
+  background:
+    radial-gradient(circle at 40% 35%, #fff 0 12%, #C9C7C2 30%, #6B6A66 75%) bottom / 26px 26px no-repeat,
+    repeating-linear-gradient(#D8D6D0 0 2px, #6B6A66 2px 5px, #2A2927 5px 7px) center / 14px 100% no-repeat;
+  transform: translateY(calc(var(--pull, 0) * 38px - 6px));
+  transition: transform .12s ease-out;
+}
+#plunger.on #rod { transition: none; }
+body:not([data-ball="waiting"]) #plunger, body[data-ball="waiting"] #pad-r { display: none; }
+#plunger:not(.on) #rod { animation: ask 1.5s ease-in-out infinite; }
+@keyframes ask { 0%, 55%, 100% { transform: translateY(-6px); } 75% { transform: translateY(8px); } }
+
+#tip { position: absolute; left: 50%; transform: translateX(-50%); width: max-content; max-width: 84%; padding: 8px 14px; background: rgba(0, 0, 0, .84); border: 2px solid var(--metal); color: #fff; font-size: 15px; text-align: center; text-wrap: balance; pointer-events: none; }
+
+/* ---------- buttons and sheets ---------- */
+
+.btn {
+  display: block; width: 100%; min-height: 48px; padding: 6px 12px;
+  background: #0A0A0C; color: #DEDCFF;
+  border: 3px solid; border-color: var(--lit) var(--shade) var(--shade) var(--lit);
+  font-size: 17px; font-weight: 600;
+}
+.btn.go { background: var(--purple); color: #fff; }
+.btn:active { border-color: var(--shade) var(--lit) var(--lit) var(--shade); }
+.btn.quiet { background: none; border-color: transparent; color: #B4B2CC; font-weight: 500; min-height: 44px; }
+
+#title { inset: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-content: center; background: #000; }
+#title #b-start, #title .wide { grid-column: 1 / -1; }
+#title #b-start { font-size: 20px; }
+#title .btn { min-height: 44px; }
+#title.tight { gap: 4px; }
+#title.tight .btn { font-size: 14px; padding: 0 4px; }
+
+dialog {
+  width: min(400px, calc(100% - 24px));
+  max-height: calc(100% - 24px);
+  margin: auto;
+  padding: 16px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  color: inherit;
+  background: #000;
+  border: 8px solid var(--metal);
+  outline: 2px solid var(--lit);
+  outline-offset: -2px;
+  box-shadow: inset 0 0 0 2px var(--shade), 0 20px 60px #000;
+}
+dialog[open] { display: flex; flex-direction: column; gap: 8px; }
+dialog > * { flex: none; }
+dialog::backdrop { background: rgba(0, 0, 0, .55); }
+dialog h2 { font-size: 26px; line-height: 1.2; color: var(--lcd); margin-bottom: 6px; }
+dialog h2 canvas { display: block; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+.row { display: flex; align-items: center; gap: 4px; min-height: 48px; }
+.row span { flex: 1; }
+.row button { min-width: 44px; min-height: 44px; padding: 0 12px; background: #0A0A0C; border: 3px solid; border-color: var(--lit) var(--shade) var(--shade) var(--lit); color: #B4B2CC; font-weight: 600; }
+.row button[aria-checked="true"] { background: var(--purple); border-color: var(--shade) var(--lit) var(--lit) var(--shade); color: #fff; }
+#opt-note { font-size: 15px; color: #C9C7E6; }
+
+#table { list-style: none; }
+#table li, #over-body li { display: flex; gap: 10px; align-items: baseline; min-height: 36px; padding: 5px 0; border-bottom: 1px solid #2C2B38; }
+#table b { width: 1.2em; color: var(--lcd); }
+#table span, #over-body span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#table i, #over-body i { font-style: normal; font-weight: 600; font-variant-numeric: tabular-nums; }
+#table .new { color: var(--yellow); }
+#stats { color: #B4B2CC; font-size: 15px; min-height: 1.4em; }
+
+#over-body ol { list-style: none; }
+#over-body .big { font-size: 40px; line-height: 1.1; font-weight: 700; font-variant-numeric: tabular-nums; }
+#over-body small { display: block; font-size: 15px; color: #C9C7E6; margin: 2px 0 6px; }
+#over-name { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin: 4px 0 8px; }
+#over-name label { grid-column: 1 / -1; color: var(--yellow); font-weight: 600; }
+#over-name input { min-width: 0; min-height: 48px; padding: 0 12px; font: 600 17px var(--body); color: #fff; background: #14131F; border: 3px solid; border-color: var(--shade) var(--lit) var(--lit) var(--shade); border-radius: 0; -webkit-user-select: text; user-select: text; }
+#over-name .btn { width: auto; padding: 0 18px; }
+
+.read { overflow: auto; flex: 0 1 auto !important; min-height: 120px; padding-right: 4px; touch-action: pan-y; }
+.read h3 { margin: 12px 0 4px; font-size: 17px; color: var(--lcd); }
+.read h3:first-child { margin-top: 0; }
+.read p { margin-bottom: 8px; }
+
+/* ---------- loading ---------- */
+
+#loading { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 24px; background: #000; text-align: center; transition: opacity .35s; }
+body:not([data-at="loading"]) #loading { opacity: 0; pointer-events: none; }
+#loading img { border-radius: 20px; }
+#bar { width: min(240px, 70%); height: 12px; background: #000; border: 2px solid; border-color: var(--shade) var(--lit) var(--lit) var(--shade); }
+#bar i { display: block; height: 100%; width: 0; background: var(--lcd); transition: width .2s; }
+
+@media (max-height: 420px) {
+  dialog { padding: 10px 14px; width: min(520px, calc(100% - 24px)); }
+  dialog[open] { gap: 6px; }
+  dialog h2 { margin-bottom: 2px; }
+  .btn { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #plunger:not(.on) #rod { animation: none; }
+  #loading, #bar i { transition: none; }
+}

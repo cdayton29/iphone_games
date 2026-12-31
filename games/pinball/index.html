@@ -1,253 +1,120 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>Space Cadet Pinball</title>
-<meta name="description" content="3D Pinball Space Cadet, running in the browser via WebAssembly.">
-<meta name="theme-color" content="#080a26">
-<meta name="mobile-web-app-capable" content="yes">
+<title>Pinball</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="description" content="3D Pinball Space Cadet, the original table, set up for a phone. Works offline.">
+
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Pinball">
+<meta name="format-detection" content="telephone=no">
+<meta name="theme-color" content="#000000">
+<meta name="color-scheme" content="dark">
+
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<style>
-  :root { --bg:#080a26; --fg:#e8ecff; --accent:#ffaa28; --muted:#8a90c0; }
-  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
-  html, body { margin:0; height:100%; background:var(--bg); color:var(--fg);
-    font:15px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; overflow:hidden;
-    overscroll-behavior:none; touch-action:none; user-select:none; -webkit-user-select:none; }
-  /* The canvas fills the whole screen; the game keeps its content clear of the notch /
-     home indicator itself (insets are passed in from #safe). */
-  #stage { position:fixed; inset:0; }
-  #safe { position:fixed; visibility:hidden; pointer-events:none; padding:env(safe-area-inset-top)
-    env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
-  #canvas { display:block; width:100%; height:100%; outline:none; background:#000; }
-
-  /* Loading / start screen */
-  #splash { position:fixed; inset:0; display:flex; flex-direction:column; align-items:center;
-    justify-content:center; gap:18px; background:radial-gradient(ellipse at 50% 40%, #1d1f6a, var(--bg) 70%);
-    z-index:10; text-align:center; padding:24px; }
-  #splash img { width:112px; height:112px; border-radius:24px; box-shadow:0 8px 30px #0008; }
-  #splash h1 { margin:0; font-size:22px; letter-spacing:.04em; }
-  #bar { width:min(280px,70vw); height:6px; border-radius:3px; background:#ffffff1a; overflow:hidden; }
-  #bar > i { display:block; height:100%; width:0; background:var(--accent); transition:width .2s; }
-  #status { color:var(--muted); min-height:1.4em; }
-  #play { display:none; font:inherit; font-weight:600; font-size:17px; color:#1a1030; background:var(--accent);
-    border:0; border-radius:999px; padding:12px 34px; cursor:pointer; }
-  #play:focus-visible { outline:3px solid #fff; outline-offset:3px; }
-  #keys { color:var(--muted); font-size:13px; max-width:420px; }
-  #keys kbd { font:inherit; color:var(--fg); background:#ffffff14; border-radius:4px; padding:0 5px; }
-
-  /* Touch controls: only shown on touch devices */
-  #touch { position:fixed; inset:0; z-index:5; display:none; pointer-events:none; }
-  body.touch #touch { display:block; }
-  .zone { position:absolute; top:44px; bottom:0; pointer-events:auto; }
-  #zl { left:0; width:50%; } #zr { right:0; width:50%; }
-  .btn { position:absolute; pointer-events:auto; border:1px solid #ffffff40; color:#fff;
-    background:#0008; border-radius:999px; font:600 13px system-ui, sans-serif; display:flex;
-    align-items:center; justify-content:center; backdrop-filter:blur(4px); -webkit-backdrop-filter:blur(4px); }
-  .btn.on { background:var(--accent); color:#1a1030; }
-  #bLaunch { right:calc(12px + env(safe-area-inset-right)); bottom:calc(12px + env(safe-area-inset-bottom)); width:78px; height:78px; }
-  #bNudge  { right:calc(15px + env(safe-area-inset-right)); bottom:calc(100px + env(safe-area-inset-bottom)); width:72px; height:40px; }
-  #bNew    { left:calc(12px + env(safe-area-inset-left)); bottom:calc(12px + env(safe-area-inset-bottom)); width:56px; height:40px; }
-  #bPause  { left:calc(76px + env(safe-area-inset-left)); bottom:calc(12px + env(safe-area-inset-bottom)); width:56px; height:40px; }
-  .hint { position:absolute; top:50%; transform:translateY(-50%); color:#fff6; font:600 12px system-ui;
-    pointer-events:none; letter-spacing:.08em; transition:opacity 1s; }
-  #zl .hint { left:12px; } #zr .hint { right:12px; }
-  body.played .hint { opacity:0; }
-  /* While paused (pause screen + menus) or a dialog is open, let taps reach the game UI */
-  body.paused #touch, body.modal #touch { display:none !important; }
-
-  #update { position:fixed; left:50%; transform:translateX(-50%); top:calc(10px + env(safe-area-inset-top));
-    z-index:20; display:none; background:#1d1f6a; border:1px solid #ffffff30; border-radius:999px;
-    padding:6px 8px 6px 14px; gap:10px; align-items:center; font-size:13px; }
-  #update button { font:inherit; font-weight:600; border:0; border-radius:999px; padding:4px 12px;
-    background:var(--accent); color:#1a1030; cursor:pointer; }
-</style>
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="styles.css">
 </head>
-<body>
+<body data-at="loading">
+
+<!-- The engine draws here, out of sight. screen.js shows its picture. -->
+<canvas id="canvas" width="600" height="440" tabindex="-1" aria-hidden="true"></canvas>
+<canvas id="view" role="img" aria-label="The Space Cadet pinball table"></canvas>
 <div id="safe"></div>
-<div id="stage"><canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas></div>
+<p id="say" role="status" aria-live="polite"></p>
 
-<div id="touch" aria-hidden="true">
-  <div class="zone" id="zl" data-a="0"><span class="hint">LEFT FLIPPER</span></div>
-  <div class="zone" id="zr" data-a="1"><span class="hint">RIGHT FLIPPER</span></div>
-  <div class="btn" id="bNew" data-a="10" data-tap>New</div>
-  <div class="btn" id="bPause" data-a="11" data-tap>Pause</div>
-  <div class="btn" id="bNudge" data-a="5">Nudge</div>
-  <div class="btn" id="bLaunch" data-a="2">Launch</div>
+<!-- Playing: each half of the screen is a flipper, wherever you touch it -->
+<div id="play">
+  <div id="half-l" class="half" data-key="0"></div>
+  <div id="half-r" class="half" data-key="1"></div>
+  <div id="pad-l" class="pad" data-key="0"><svg viewBox="0 0 60 40"><path d="M9 9 50 31"/></svg></div>
+  <div id="pad-r" class="pad" data-key="1"><svg viewBox="0 0 60 40"><path d="M51 9 10 31"/></svg></div>
+  <div id="plunger"><i id="rod"></i><span>Pull</span></div>
+  <div id="nudge">
+    <button type="button" class="key" data-key="4" aria-label="Nudge left"><svg viewBox="0 0 24 24"><path d="M14 6 8 12l6 6"/></svg></button>
+    <button type="button" class="key" data-key="5" aria-label="Nudge up"><svg viewBox="0 0 24 24"><path d="M6 14l6-6 6 6"/></svg></button>
+    <button type="button" class="key" data-key="3" aria-label="Nudge right"><svg viewBox="0 0 24 24"><path d="M10 6l6 6-6 6"/></svg></button>
+  </div>
+  <button type="button" id="b-pause" class="key" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></svg></button>
+  <p id="tip" hidden></p>
 </div>
 
-<div id="splash">
-  <img src="icons/icon-192.png" alt="">
-  <h1>Space Cadet Pinball</h1>
+<!-- First screen: the table itself is behind this -->
+<div id="title">
+  <button type="button" id="b-start" class="btn go">Play</button>
+  <button type="button" class="btn" data-open="scores">High scores</button>
+  <button type="button" class="btn" data-open="options">Options</button>
+  <button type="button" class="btn wide" data-open="help">How to play</button>
+</div>
+
+<div id="loading">
+  <img src="icons/icon-192.png" alt="" width="96" height="96">
+  <p id="status">Getting the table ready</p>
   <div id="bar"><i></i></div>
-  <div id="status">Loading game (9 MB on first run)…</div>
-  <button id="play" type="button">Play</button>
-  <div id="keys"><kbd>Z</kbd> / <kbd>/</kbd> flippers · <kbd>Space</kbd> launch · <kbd>X</kbd> <kbd>.</kbd> <kbd>↑</kbd> nudge ·
-    <kbd>F2</kbd> new game · <kbd>F3</kbd> pause &amp; menu. On touch screens, tap the left or right half of the screen.</div>
 </div>
 
-<div id="update" role="status">New version available <button type="button" id="reload">Reload</button></div>
+<dialog id="paused" aria-label="Paused">
+  <h2 data-dots>Paused</h2>
+  <button type="button" id="b-resume" class="btn go">Resume</button>
+  <button type="button" id="b-new" class="btn">New game</button>
+  <div class="pair">
+    <button type="button" class="btn" data-open="scores">High scores</button>
+    <button type="button" class="btn" data-open="options">Options</button>
+  </div>
+  <button type="button" class="btn" data-open="help">How to play</button>
+</dialog>
 
-<script>
-(function () {
-  'use strict';
-  var canvas = document.getElementById('canvas');
-  var splash = document.getElementById('splash');
-  var bar = document.querySelector('#bar > i');
-  var statusEl = document.getElementById('status');
-  var playBtn = document.getElementById('play');
-  var SAVE_DIR = '/libsdl';           // SDL_GetPrefPath() lives under here on Emscripten
-  var ready = false, started = false, syncing = false, totalDeps = 0;
+<dialog id="over" aria-label="Game over">
+  <h2 data-dots>Game Over</h2>
+  <div id="over-body"></div>
+  <form id="over-name" method="dialog" hidden>
+    <label for="name">New high score. Your name:</label>
+    <input id="name" maxlength="20" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done">
+    <button class="btn" type="submit">Save</button>
+  </form>
+  <button type="button" id="b-again" class="btn go">Play again</button>
+  <button type="button" id="b-title" class="btn">Done</button>
+</dialog>
 
-  function setStatus(t) { statusEl.textContent = t; }
+<dialog id="scores" aria-label="High scores">
+  <h2 data-dots>High Scores</h2>
+  <ol id="table"></ol>
+  <p id="stats"></p>
+  <button type="button" class="btn go" data-close>Close</button>
+  <button type="button" id="b-clear" class="btn quiet">Clear high scores</button>
+</dialog>
 
-  // --- Safe-area insets (notch, home indicator) -> game layout. SDL sizes the canvas
-  // to the full window itself, so we only tell it which edges to keep clear.
-  function sendInsets() {
-    if (!ready || !Module._web_set_insets) return;
-    var cs = getComputedStyle(document.getElementById('safe'));
-    Module._web_set_insets(parseFloat(cs.paddingLeft) || 0, parseFloat(cs.paddingTop) || 0,
-                           parseFloat(cs.paddingRight) || 0, parseFloat(cs.paddingBottom) || 0);
-  }
-  function fitCanvas() { sendInsets(); }
+<dialog id="options" aria-label="Options">
+  <h2 data-dots>Options</h2>
+  <div class="row" role="radiogroup" aria-label="Sound effects" data-opt="sound"><span>Sound effects</span><button type="button" data-v="1">On</button><button type="button" data-v="0">Off</button></div>
+  <div class="row" role="radiogroup" aria-label="Music" data-opt="music"><span>Music</span><button type="button" data-v="1">On</button><button type="button" data-v="0">Off</button></div>
+  <div class="row" role="radiogroup" aria-label="Picture" data-opt="smooth"><span>Picture</span><button type="button" data-v="1">Smooth</button><button type="button" data-v="0">Pixels</button></div>
+  <div class="row" role="radiogroup" aria-label="Players" data-opt="players"><span>Players</span><button type="button" data-v="1">1</button><button type="button" data-v="2">2</button><button type="button" data-v="3">3</button><button type="button" data-v="4">4</button></div>
+  <p id="opt-note" hidden>The number of players changes with your next game.</p>
+  <button type="button" class="btn go" data-close>Done</button>
+</dialog>
 
-  // --- Persistent saves (high scores, options) via IndexedDB
-  function persist() {
-    if (syncing || !window.FS || !FS.syncfs) return;
-    syncing = true;
-    FS.syncfs(false, function (err) { syncing = false; if (err) console.warn('save failed', err); });
-  }
+<dialog id="help" aria-label="How to play">
+  <h2 data-dots>How To Play</h2>
+  <div class="read">
+    <h3>Controls</h3>
+    <p>Touch the left or right half of the screen to flip that flipper. Hold to keep it up.</p>
+    <p>When a ball is waiting, pull the plunger down and let go. How far you pull is how hard it goes. Holding it still works too.</p>
+    <p>The three arrows nudge the table. Do it too much and the table tilts, and you lose the ball.</p>
+    <h3>Missions</h3>
+    <p>You start as a Cadet. Hit the mission targets to choose a mission, then shoot the launch ramp to accept it. The lower box says what to do next.</p>
+    <p>Finishing missions lights the ring in the middle of the table. Fill it for a promotion, all the way up to Fleet Admiral.</p>
+    <p>Missions use fuel. Hit the fuel targets to fill up before it runs out, or the mission is aborted.</p>
+    <h3>Keyboard</h3>
+    <p>Z and / or the arrow keys flip. Space pulls the plunger. X, up and full stop nudge. P pauses.</p>
+  </div>
+  <button type="button" class="btn go" data-close>Close</button>
+</dialog>
 
-  window.Module = {
-    canvas: canvas,
-    noInitialRun: true,       // wait for a user gesture so audio can start
-    print: function (t) { console.log(t); },
-    printErr: function (t) { console.warn(t); },
-    preRun: [function () {
-      FS.mkdir(SAVE_DIR);
-      FS.mount(IDBFS, {}, SAVE_DIR);
-      Module.addRunDependency('idbfs');
-      FS.syncfs(true, function (err) {
-        if (err) console.warn('load saves failed', err);
-        Module.removeRunDependency('idbfs');
-      });
-    }],
-    setStatus: function (t) {
-      var m = t && t.match(/\((\d+(?:\.\d+)?)\/(\d+)\)/);
-      if (m) { bar.style.width = (100 * m[1] / m[2]).toFixed(1) + '%'; setStatus('Downloading game data…'); }
-    },
-    monitorRunDependencies: function (left) {
-      totalDeps = Math.max(totalDeps, left);
-      if (left === 0) bar.style.width = '100%';
-    },
-    onRuntimeInitialized: function () {
-      ready = true;
-      bar.style.width = '100%';
-      setStatus('Ready');
-      playBtn.style.display = 'inline-block';
-      playBtn.focus();
-    },
-    onAbort: function (what) {
-      var msg = (what && what.type) ? 'a file failed to load (' + what.type + ')' : String(what);
-      setStatus('Could not start the game: ' + msg + '. Try reloading the page.');
-    }
-  };
-
-  function start() {
-    if (!ready || started) return;
-    started = true;
-    splash.style.display = 'none';
-    fitCanvas();
-    try { Module.callMain([]); } catch (e) { if (e !== 'unwind' && !(e && e.name === 'ExitStatus')) throw e; }
-    canvas.focus();
-    setInterval(persist, 10000);
-    // Mirror the game's pause/dialog state onto <body> so the touch overlay steps aside
-    (function watchUi() {
-      var st = Module._web_ui_state ? Module._web_ui_state() : 0;
-      var wasPaused = document.body.classList.contains('paused');
-      document.body.classList.toggle('paused', !!(st & 1));
-      document.body.classList.toggle('modal', !!(st & 2));
-      if ((st & 1) && !wasPaused) persist();
-      requestAnimationFrame(watchUi);
-    })();
-    // Lock to landscape where supported when installed (the table + score panel is landscape)
-    try { if (screen.orientation && screen.orientation.lock && matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches) screen.orientation.lock('landscape').catch(function(){}); } catch (e) {}
-  }
-  playBtn.addEventListener('click', start);
-  document.addEventListener('keydown', function (e) { if (!started && ready && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); start(); } });
-
-  window.addEventListener('resize', fitCanvas);
-  window.addEventListener('orientationchange', function () { setTimeout(fitCanvas, 300); });
-  document.addEventListener('visibilitychange', function () { if (document.hidden) persist(); });
-  window.addEventListener('pagehide', persist);
-
-  // Stop the browser from scrolling/zooming on game keys
-  window.addEventListener('keydown', function (e) {
-    if ([' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', '/', 'F1', 'F2', 'F3', 'F5', 'F10'].indexOf(e.key) >= 0 && started) e.preventDefault();
-  }, { capture: true });
-
-  // --- Touch controls
-  function key(a, down) { if (started && Module._web_key) Module._web_key(a, down ? 1 : 0); }
-  function enableTouch() { document.body.classList.add('touch'); }
-  if (matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window) enableTouch();
-  window.addEventListener('touchstart', enableTouch, { once: true, passive: true });
-
-  var active = {}; // pointerId -> {el, a}
-  document.querySelectorAll('#touch [data-a]').forEach(function (el) {
-    var a = +el.dataset.a, tap = el.hasAttribute('data-tap');
-    el.addEventListener('pointerdown', function (e) {
-      e.preventDefault();
-      try { el.setPointerCapture(e.pointerId); } catch (_) {}
-      active[e.pointerId] = { el: el, a: a };
-      el.classList.add('on');
-      key(a, true);
-      if (tap) setTimeout(function () { key(a, false); }, 60);
-      if (a <= 1) document.body.classList.add('played');
-      if (navigator.vibrate && a <= 2) navigator.vibrate(8);
-    });
-    function up(e) {
-      var s = active[e.pointerId]; if (!s) return;
-      delete active[e.pointerId];
-      s.el.classList.remove('on');
-      if (!tap) key(s.a, false);
-    }
-    el.addEventListener('pointerup', up);
-    el.addEventListener('pointercancel', up);
-    el.addEventListener('lostpointercapture', up);
-    el.addEventListener('contextmenu', function (e) { e.preventDefault(); });
-  });
-
-  // --- Service worker (offline + installable)
-  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-    navigator.serviceWorker.register('sw.js').then(function (reg) {
-      reg.addEventListener('updatefound', function () {
-        var nw = reg.installing;
-        nw && nw.addEventListener('statechange', function () {
-          if (nw.state === 'installed' && navigator.serviceWorker.controller) {
-            var u = document.getElementById('update'); u.style.display = 'flex';
-            document.getElementById('reload').onclick = function () {
-              persist();
-              navigator.serviceWorker.addEventListener('controllerchange', function () { location.reload(); });
-              nw.postMessage('skipWaiting');
-            };
-          }
-        });
-      });
-    }).catch(function (e) { console.warn('SW registration failed', e); });
-  }
-
-  var tag = document.createElement('script');
-  tag.src = 'SpaceCadetPinball.js';
-  tag.onerror = function () { setStatus('Could not load SpaceCadetPinball.js — make sure it is in the same folder as index.html.'); };
-  document.body.appendChild(tag);
-  // indeterminate progress while the single-file engine downloads/compiles
-  var p = 0, t = setInterval(function () { if (ready) return clearInterval(t); p = Math.min(92, p + (95 - p) * 0.05); bar.style.width = p + '%'; }, 150);
-})();
-</script>
+<script type="module" src="script.js"></script>
 </body>
 </html>

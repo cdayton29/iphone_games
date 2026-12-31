@@ -1,64 +1,39 @@
-# Space Cadet Pinball — PWA
+# Pinball
 
-Your Windows *3D Pinball Space Cadet* game files, running in any modern browser as an
-installable, offline-capable Progressive Web App. The original `pinball.exe` isn't used;
-the game engine is the open-source decompilation
-([k4zmu2a/SpaceCadetPinball](https://github.com/k4zmu2a/SpaceCadetPinball), web port by
-[alula](https://github.com/alula/SpaceCadetPinball)) compiled to WebAssembly, with your
+*3D Pinball Space Cadet*, the original table, set up for a phone. The game engine is the
+open-source decompilation ([k4zmu2a/SpaceCadetPinball](https://github.com/k4zmu2a/SpaceCadetPinball),
+web port by [alula](https://github.com/alula/SpaceCadetPinball)) compiled to WebAssembly, with
 `PINBALL.DAT`, sounds and music embedded in `SpaceCadetPinball.js`.
 
-## Run it
-
-**Locally (quickest):**
-```
-python3 serve.py          # then open http://localhost:8000
-```
-Any static web server works (`npx serve`, nginx, etc.). You can also just double-click
-`index.html` — the game runs from disk too, but install/offline caching needs a server.
-
-**On a phone / other devices:** upload this folder to any HTTPS static host (GitHub Pages,
-Netlify, Cloudflare Pages, Vercel, your own server). Installing as an app needs HTTPS (or
-`localhost`).
-
-## Install as an app
-- **Chrome / Edge (desktop or Android):** the install icon in the address bar, or menu → *Install app*.
-- **iPhone / iPad (Safari):** Share → *Add to Home Screen*.
-
-After the first load, everything is cached by the service worker, so it runs fully offline.
-
 ## Controls
-| Action | Keyboard | Touch |
+| Action | Touch | Keyboard |
 |---|---|---|
-| Left / right flipper | `Z` / `/` | tap and hold the left / right half of the screen |
-| Launch ball (plunger) | hold `Space` | hold **Launch** |
-| Nudge table | `X`, `.`, `↑` | **Nudge** |
-| New game / pause | `F2` / `F3` | **New** / **Pause** |
+| Flippers | touch and hold the left or right half of the screen | `Z` and `/`, or the arrow keys |
+| Plunger | pull it down and let go; further is harder. Holding still works | hold `Space` |
+| Nudge | the three arrows | `X`, `↑`, `.` |
+| Pause | the button at the top right | `P` |
 
-**Mobile (compact) layout** — the default on the web:
-- During play only the table and the **Ball** and **Score** boxes are shown. In portrait they sit in a
-  slim strip above a full-width table; in landscape beside a full-height table. The layout avoids the
-  notch / home indicator.
-- **Pause** (touch button or `F3`) opens an opaque pause screen with **Resume**, **New Game**,
-  **High Scores**, and the full *Game / Options / Help* menus.
-- To get the original look with the side panel and always-visible menu, choose
-  *Options → Graphics → Compact Layout* while paused. Menu text size is *Options → Graphics → UI Scale*.
-
-Mouse: left/right buttons work the flippers.
-High scores and options are saved in the browser (IndexedDB) and survive restarts.
+Held upright, the score panel's boxes move above the table. Sideways, you get the original screen, whole.
 
 ## Files
-- `index.html` – app shell: loader, touch controls, save persistence, service-worker registration
-- `manifest.webmanifest`, `sw.js`, `icons/` – PWA manifest, offline cache, icons
-- `SpaceCadetPinball.js` – the compiled engine with the game data embedded (single file)
-- `build-source/emscripten-pwa.patch` – changes applied to alula/SpaceCadetPinball to build it
+- `index.html`, `styles.css` – the page and its menus
+- `script.js` – layout, touch, menus, high scores
+- `engine.js` – runs the engine and reads its memory
+- `screen.js` – draws the engine's picture at full resolution (WebGL 2)
+- `SpaceCadetPinball.js` – the compiled engine with the game data embedded, unchanged
+- `sw.js` – only removes the service worker older versions installed; the arcade's worker does the caching
+- `build-source/emscripten-pwa.patch` – changes applied to alula/SpaceCadetPinball to build the engine
 
-## Rebuilding
+High scores and options are in `localStorage`, under `pinball.*`.
+
+## Rebuilding the engine
 ```
 git clone https://github.com/alula/SpaceCadetPinball && cd SpaceCadetPinball
 git apply emscripten-pwa.patch
 cp <your game files, minus pinball.exe> game_resources/
 emcmake cmake .. -DCMAKE_BUILD_TYPE=Release && emmake make   # from a build/ dir
 ```
-The patch adds the compact layout (`render.cpp`), exports `callMain`/FS/IDBFS and a `web_key()` hook for the touch controls, and
-builds a single self-contained JS file (`SINGLE_FILE` + `--embed-file`), and works around an Emscripten 3.1.6 quirk that drops `main(argc, argv)`.
-If you change any game file, bump `VERSION` in `sw.js` so installed copies update.
+Two things to do afterwards:
+- The memory addresses at the top of `engine.js` belong to the current build. A new build moves them,
+  and the game will say so instead of starting until they're updated.
+- Bump `BULK_NAME` in the arcade's `sw.js`, or phones will keep the old engine.
